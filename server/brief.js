@@ -18,6 +18,8 @@ const DECRYPT_RSS  = 'https://decrypt.co/feed';
 // roughly a day apart; outside this window the figure is not a 24h change.
 const MC_GAP_MIN_H   = 20;
 const MC_GAP_MAX_H   = 28;
+const FUNDING_BASELINE = { rate_8h_pct: 0.01, annualized_pct: 10.95,
+  note: 'standard exchange funding when perp and spot prices are level' };
 const MC_DISAGREE_PP = 1;     // log when CoinGecko's own figure differs by more
 
 // ── Synthesis prompt ────────────────────────────────────────────────────────
@@ -56,6 +58,10 @@ macro.completed are releases that have ALREADY happened since the last brief. Ea
 macro.scheduled are events due later today. They have NO actual value. Never treat a scheduled event as an explanation for a move that has already happened; refer to it only as something ahead — "FOMC is due at 18:00".
 
 You do NOT have consensus or forecast figures. Frame any surprise on a completed release relative to its PREVIOUS reading ("came in at X, up from Y prior"), never relative to an expectation you were not given. Never invent a consensus number or say "versus expectations".
+
+## Funding rates
+
+funding_rates gives BTC and ETH perpetual funding as rate_8h_pct (percent per 8 hours) and annualized_pct. funding_rates.baseline is the standard exchange rate when perp and spot prices are level: 0.01% per 8h, 10.95% annualized. Describe funding ONLY relative to that baseline, as a fact: "below the 0.01% baseline", "at the baseline", "about twice the baseline". Never call funding "elevated", "high", "rich", "crowded" or "stretched" unless it is more than twice the baseline (above 0.02% per 8h); never call it "low" or "negative" unless it is. Positive funding means longs pay shorts; negative means shorts pay longs — that is the most you may infer. Never infer leverage, crowding, positioning or what traders are likely to do next — including in the negative ("no excessive positioning", "no premium"). State the funding figure against the baseline and stop: no "suggesting" or "indicating" clause after it.
 
 ## Sector spike
 
@@ -374,7 +380,8 @@ export async function fetchSignals() {
     macro_today:      macroToday,
     macro_recent_24h: macroYesterday,
     news:             allNews,
-    funding_rates:    Object.keys(fundingRates).length ? fundingRates : null,
+    // baseline: the reference the prompt requires any description of funding to use.
+    funding_rates:    Object.keys(fundingRates).length ? { ...fundingRates, baseline: FUNDING_BASELINE } : null,
     open_interest:    Object.keys(openInterest).length ? openInterest : null,
     fred:             (fredData.cpi || fredData.fed_funds_rate || fredData.yield_10y) ? fredData : null,
   };
