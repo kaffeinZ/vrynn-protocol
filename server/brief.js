@@ -218,9 +218,13 @@ export async function fetchSignals() {
   if (Array.isArray(coalFund)) {
     for (const item of coalFund) {
       const sym = item.symbol.startsWith('BTC') ? 'BTC' : item.symbol.startsWith('ETH') ? 'ETH' : null;
+      // Coinalyze returns funding ALREADY IN PERCENT (0.0045 = 0.0045% per 8h).
+      // Checked 2026-10-03 against Binance premiumIndex (fraction 0.0000608 =
+      // 0.0061%) and OKX (0.0050%). Until then this multiplied by 100 again and
+      // every brief read ~500% annualized for a real ~5% — and called it elevated.
       if (sym) fundingRates[sym] = {
-        rate_8h:         item.value,
-        annualized_pct:  +(item.value * 3 * 365 * 100).toFixed(2),
+        rate_8h_pct:     item.value,
+        annualized_pct:  +(item.value * 3 * 365).toFixed(2),
       };
     }
   }
