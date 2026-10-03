@@ -12,19 +12,39 @@ Vrynn is in active development and the product is still taking shape. Features, 
 > Editing this file is documentation only; it cannot affect the running server.
 
 > ### ⏩ RESUME HERE — current state (update this block every session)
-> **Last touched:** 2026-09-27. Site is healthy and publishing daily; nothing is broken.
+> **Last touched:** 2026-10-03. Site is healthy and publishing daily. The headline market number
+> was wrong for six weeks — now fixed and corrected publicly (see below).
 >
-> **NEXT: P7.1 — context on every number.** See *P7 — Brief depth* below. No new data sources, no
-> new dependencies — ranked queries over `daily_briefs` and stored sector moves, so "DePIN +5.7%"
-> becomes "its largest move since 14 Aug, third straight day leading". Not yet scoped: which
-> comparisons are worth rendering, and the silence rule (render nothing when nothing is notable).
-> **That scoping is the first task of the next session.**
+> **NEXT: P7.1 — context on every number.** See *P7 — Brief depth* below. Scoped 2026-10-03, ready
+> to build (propose the code first, per CLAUDE.md):
+> - **Comparisons:** total market move, BTC/ETH/SOL moves, Fear & Greed level, each sector's move —
+>   ranked against the archive ("largest daily drop since X", "highest F&G since X", "Nth straight
+>   day leading").
+> - **Silence rule:** render only if today is the extreme of ≥14 days, or a streak ≥3. Streaks never
+>   cross a missing day. A record reaching back to the archive start says "highest in our records
+>   (since <date>)", never implies a longer history. Stablecoins excluded from "leading".
+> - **Market history must use OUR figure:** for rows before 2026-10-03 recompute the 24h change from
+>   stored `total_market_cap_usd` (same rule as `getMcCorrection` in `brief.js`) — never the stored
+>   `total_market_cap_change_24h_pct`, which is CoinGecko's broken number on those rows.
+> - **Prompt:** figures go in `market_state.context`; allowed only as facts, no predictive language.
 >
 > **Then, in order:** M1 (email sending — needs Freddy: Resend account, `send.vrynn.xyz` verified,
 > DNS, `RESEND_API_KEY` in `.env`) → M0 (cookie-free analytics) → M2 (protocol outreach, no code).
-> P7.2/P7.3/P7.4 and M3/M4/M5 are sequenced in their own sections.
+> If M1's setup isn't ready when P7.1 ships, do P7.2 (builds on P7.1's queries) while waiting.
+> P7.3/P7.4 and M3/M4/M5 are sequenced in their own sections.
 >
-> **Done on 2026-09-20/27, do not redo:**
+> **Done on 2026-10-03, do not redo:**
+> - **Market-cap figure fixed (`9c7c792`).** CoinGecko `/global` `market_cap_change_percentage_24h_usd`
+>   read ~2.5–3pp low every day from 2026-08-21 (cap rose $2.25T → $2.89T while it printed falls).
+>   Now derived from yesterday's stored snapshot when 20–28h apart; source stored in
+>   `market.total_market_cap_change_24h_source` (`derived` / `coingecko-unverified` → Telegram alert),
+>   CoinGecko's raw figure kept in `coingecko_reported_change_24h_pct`. **Verify 10-04 06:00:** the
+>   pm2 log line `[brief] market-cap change: derived …` appears and the headline uses the derived figure.
+> - **Public corrections (`174ac58`).** 44 briefs (08-21 → 10-03) get a correction banner at serve
+>   time — brief pages, homepage, sector pages, archive note. Stored HTML untouched. Detection is
+>   computed from rows (no list to maintain). OG preview images left uncorrected — deliberate.
+>
+> **Done on 2026-09-20/27:**
 > - CoinGecko Demo key + 429 retry — sector pages back to 11–12/12 (were 5/9/9). Verified over a week.
 > - `/privacy` live, linked from every footer. Operator "Vrynn" + `privacy@vrynn.xyz`; **no personal
 >   name and no company — settled, do not reopen.** Unsubscribe = hard delete. Contact address runs
@@ -541,6 +561,7 @@ the app on purpose — a check that dies with the process it is checking is not 
 hits the site, not the DB, so the whole chain (cron → process → nginx → Cloudflare) is exercised.
 
 ### Daily Log
+- **2026-10-03** — Scoping P7.1 surfaced that CoinGecko's 24h total market-cap change had been ~2.5–3pp low on every brief since 08-21 (44 briefs; many with the wrong direction, e.g. 09-27 published −2.16%, real +0.68%; 10-03 −4.81% vs −1.55%). It also inflated `sector_spike.divergence_pp`. Sector moves were unaffected (constituent-validated). Fixed at source (`9c7c792`) and corrected publicly with serve-time banners (`174ac58`). Lesson: a figure we publish daily was never cross-checked against our own stored levels — every headline number needs the same validation bar the sectors got.
 - **2026-09-27 (b)** — **M0.5 done.** `/privacy` live: operator "Vrynn" + `privacy@vrynn.xyz` (no personal name, no company — decided), Cloudflare + Hetzner named, unsubscribe = hard delete. Contact address built on Cloudflare Email Routing → masked alias; two traps hit setting it up: custom addresses only appear after the domain is onboarded, and the rule's action defaults in a way that silently **dropped** three test mails before it was set to "Send to an email". Footer links on brief/archive/sector + a line under the subscribe form; deliberately NOT in `sitemap.xml`. **Sector pages serve stored HTML, so their footer link only appears after the next 06:00 regeneration — the "stored HTML goes stale" debt, hit for the 4th time.**
 - **2026-09-27** — CoinGecko key fix verified over a week: sector pages 5/9/9 before → 11,12,12,12,12,12,12 from 09-21. 09-26 published tiles-only (synthesis failed); `check-published.sh` caught it at 13:30 and 09-27 recovered unattended — both 08-16 guards working on a real failure. Subscribers 8 → 14. Added **M0.5 privacy notice** ahead of M1: collection is live, no `/privacy` page exists.
 - **2026-07-20** — Restored server after Node-24 / better-sqlite3 ABI break (~4h20m outage). Agreed pivot to a public daily market brief; wallet kept as account layer; roadmap added.
