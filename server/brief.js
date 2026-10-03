@@ -1272,12 +1272,18 @@ export function renderBrief(signals, synthesis, recentBriefs = [], opts = {}) {
 // ── renderArchive ────────────────────────────────────────────────────────────
 
 export function renderArchive(briefs) {
-  const corrected = briefs.filter(b => getMcCorrection(b.date)).map(b => b.date).sort();
-  const correctionNote = corrected.length
+  const rewritten = briefs.filter(b => getRewrite(b.date)).map(b => b.date).sort();
+  const banners   = briefs.filter(b => !getRewrite(b.date) && getMcCorrection(b.date)).length;
+  const correctionNote = rewritten.length
+    ? `<p class="sub"><strong>Correction (${CORRECTED_ON}).</strong> ${rewritten.length} briefs, ` +
+      `${esc(prettyDay(rewritten[0]))} to ${esc(prettyDay(rewritten.at(-1)))}, were rewritten after two ` +
+      `data errors were found: a wrong total market-cap change from one feed (from 21 August) and a funding ` +
+      `rate overstated a hundredfold. Each was regenerated from its own day's data with the figures ` +
+      `corrected, and is marked as rewritten.</p>`
+    : banners
     ? `<p class="sub"><strong>Correction (${CORRECTED_ON}).</strong> The total market-cap change on ` +
-      `${corrected.length} briefs, ${esc(prettyDay(corrected[0]))} to ${esc(prettyDay(corrected.at(-1)))}, came ` +
-      `from a data feed later found to be wrong. Each affected brief carries a note with the figure derived ` +
-      `from our own stored snapshots; the original text is left as published.</p>`
+      `${banners} briefs came from a data feed later found to be wrong; each carries a note with the ` +
+      `figure derived from our own stored snapshots.</p>`
     : '';
   const explainedLabels = {
     'well-explained':   'Drivers identified',
@@ -1404,55 +1410,88 @@ const PUBLISH_HOUR_UTC = 7;
 
 /** The minimum a brief must have to be worth publishing. Sentiment alone is not a
  *  market read — the headline figure and at least one major price must be real. */
-// ── Market-cap corrections ──────────────────────────────────────────────────
-// Briefs stored before 2026-10-03 carry CoinGecko's broken 24h market-cap change
-// (see fetchSignals). The stored pages are left exactly as published; a banner
-// with the figure derived from our own snapshots is added when they are served.
-// Rows written after the fix record their source and are never flagged.
+// ── Corrections ─────────────────────────────────────────────────────────────
+// Two defects reached published briefs before 2026-10-03: CoinGecko's broken 24h
+// market-cap change (from 08-21) and a funding rate overstated 100x (from launch).
+// The affected briefs were rewritten from their own stored inputs with both figures
+// corrected; the originals are kept in the original_* columns. A rewritten brief
+// carries a short note naming what was wrong. An unrewritten one that still shows
+// the wrong market figure gets the full banner. Sector pages were not rewritten, so
+// theirs keep the banner: their whole-market comparison still uses the old figure.
 const CORRECTED_ON = '3 October 2026';
-const mcCorrections = new Map();   // date → correction | null. Stored rows never change.
+const pageNotes = new Map();   // date → { mc, rewrite } — stored rows only change on deploy.
 
-export function getMcCorrection(date) {
-  if (mcCorrections.has(date)) return mcCorrections.get(date);
-  let result = null;
+function getPageNote(date) {
+  if (pageNotes.has(date)) return pageNotes.get(date);
+  let mc = null, rewrite = null;
   try {
-    const row  = getDailyBrief(date);
-    const prev = row && getPreviousBrief(date);
+    const row = getDailyBrief(date);
     const s = row && JSON.parse(row.signals_json);
-    const p = prev && JSON.parse(prev.signals_json);
-    const published = s?.market?.total_market_cap_change_24h_pct;
-    const gapH = (Date.parse(s?.as_of_utc) - Date.parse(p?.as_of_utc)) / 3_600_000;
-    if (s && !s.market?.total_market_cap_change_24h_source && published != null
-        && s.market?.total_market_cap_usd && p?.market?.total_market_cap_usd
-        && gapH >= MC_GAP_MIN_H && gapH <= MC_GAP_MAX_H) {
-      const actual = +((s.market.total_market_cap_usd / p.market.total_market_cap_usd - 1) * 100).toFixed(2);
-      if (Math.abs(actual - published) > MC_DISAGREE_PP) result = { published, actual };
+    const src = s?.market?.total_market_cap_change_24h_source;
+    if (src === 'derived-retro') {
+      // Rewritten: the stored figure is ours, CoinGecko's original is kept beside it.
+      mc = { published: s.market.coingecko_reported_change_24h_pct, actual: s.market.total_market_cap_change_24h_pct };
+    } else if (s && !src) {
+      // Never rewritten and written before the fix: detect against the previous snapshot.
+      const prev = getPreviousBrief(date);
+      const p = prev && JSON.parse(prev.signals_json);
+      const published = s.market?.total_market_cap_change_24h_pct;
+      const gapH = (Date.parse(s.as_of_utc) - Date.parse(p?.as_of_utc)) / 3_600_000;
+      if (published != null && s.market?.total_market_cap_usd && p?.market?.total_market_cap_usd
+          && gapH >= MC_GAP_MIN_H && gapH <= MC_GAP_MAX_H) {
+        const actual = +((s.market.total_market_cap_usd / p.market.total_market_cap_usd - 1) * 100).toFixed(2);
+        if (Math.abs(actual - published) > MC_DISAGREE_PP) mc = { published, actual };
+      }
     }
-  } catch { /* unparseable row — no banner rather than a wrong one */ }
-  mcCorrections.set(date, result);
-  return result;
+    if (row?.rewritten_at) rewrite = { at: row.rewritten_at, fixes: String(row.rewrite_fixes ?? '').split(',').filter(Boolean) };
+  } catch { /* unparseable row — no note rather than a wrong one */ }
+  const note = { mc, rewrite };
+  pageNotes.set(date, note);
+  return note;
 }
 
-/** Insert the correction banner above the page's question heading, if the date needs one. */
+/** Kept for callers that only need the market figure correction. */
+export const getMcCorrection = (date) => getPageNote(date).mc;
+export const getRewrite      = (date) => getPageNote(date).rewrite;
+
+const insertAboveHeading = (html, block, kind, date) => {
+  const out = html.replace(/<h[12] class="col( brief-q)?">/, (m) => block + m);
+  if (out === html) console.warn(`[correction] no anchor found on ${kind} page for ${date}`);
+  return out;
+};
+
+/** Add the right correction notice for this page, if it needs one. */
 export function withMcCorrection(html, date, kind = 'brief') {
-  const c = html && getMcCorrection(date);
-  if (!c) return html;
+  if (!html) return html;
+  const { mc, rewrite } = getPageNote(date);
+
+  if (kind === 'brief' && rewrite) {
+    const what = [];
+    if (rewrite.fixes.includes('market') && mc) what.push(`a wrong total market-cap change (${fmtPct(mc.published)})`);
+    if (rewrite.fixes.includes('funding')) what.push('an overstated funding rate');
+    const when = new Date(rewrite.at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const note = `<p class="col" role="note" style="margin:16px 0 4px;font-size:13px;line-height:1.5;` +
+      `color:var(--muted,#5b6070)"><strong>Rewritten ${esc(when)}.</strong> The original version of this ` +
+      `brief used ${what.join(' and ') || 'a figure later found to be wrong'}; it was regenerated from the ` +
+      `same day's data with the figures corrected.</p>`;
+    return insertAboveHeading(html, note, kind, date);
+  }
+
+  if (!mc) return html;
   const body = kind === 'sector'
-    ? `The whole-market figure on this page (${fmtPct(c.published)}) came from a data feed later found ` +
-      `to be wrong; from our own snapshots the market moved <strong>${fmtPct(c.actual)}</strong>. This ` +
+    ? `The whole-market figure on this page (${fmtPct(mc.published)}) came from a data feed later found ` +
+      `to be wrong; from our own snapshots the market moved <strong>${fmtPct(mc.actual)}</strong>. This ` +
       `sector's own move is unaffected — it is checked against its constituents. The comparison in the ` +
       `written read is left as published.`
-    : `This page shows the total market cap moving ${fmtPct(c.published)} over 24h. That figure came from ` +
+    : `This page shows the total market cap moving ${fmtPct(mc.published)} over 24h. That figure came from ` +
       `a data feed later found to be wrong; from our own stored snapshots the move was ` +
-      `<strong>${fmtPct(c.actual)}</strong>. The written read below is based on the wrong figure and is ` +
+      `<strong>${fmtPct(mc.actual)}</strong>. The written read below is based on the wrong figure and is ` +
       `left as published.`;
   const banner = `<aside class="col" role="note" style="margin:18px 0 6px;padding:12px 16px;` +
     `border:1px solid var(--line,#e6e7ec);border-left:3px solid #e68a00;border-radius:8px;` +
     `background:var(--card,#f7f8fa);font-size:14px;line-height:1.55">` +
     `<strong>Correction.</strong> ${body} <em>(Corrected ${CORRECTED_ON}.)</em></aside>`;
-  const out = html.replace(/<h[12] class="col( brief-q)?">/, (m) => banner + m);
-  if (out === html) console.warn(`[correction] no anchor found on ${kind} page for ${date}`);
-  return out;
+  return insertAboveHeading(html, banner, kind, date);
 }
 
 function hasCoreData(signals) {

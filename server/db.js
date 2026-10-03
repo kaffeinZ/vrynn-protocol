@@ -127,6 +127,12 @@ try {
 try { db.prepare(`ALTER TABLE daily_briefs ADD COLUMN drivers_json TEXT`).run(); } catch {}
 try { db.prepare(`ALTER TABLE daily_briefs ADD COLUMN explained TEXT`).run(); } catch {}
 try { db.prepare(`ALTER TABLE daily_briefs ADD COLUMN headline TEXT`).run(); } catch {}
+// Rewrite of 2026-10-03: the originals of every regenerated brief, kept verbatim.
+for (const col of ['original_headline TEXT', 'original_brief_text TEXT', 'original_explained TEXT',
+                   'original_drivers_json TEXT', 'original_signals_json TEXT', 'original_html TEXT',
+                   'rewritten_at INTEGER', 'rewrite_fixes TEXT']) {
+  try { db.prepare(`ALTER TABLE daily_briefs ADD COLUMN ${col}`).run(); } catch {}
+}
 
 // ── users ──────────────────────────────────────────────────────────────────
 export function upsertUser(telegramId) {
