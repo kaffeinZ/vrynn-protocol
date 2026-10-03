@@ -1204,6 +1204,13 @@ export function renderBrief(signals, synthesis, recentBriefs = [], opts = {}) {
 // ── renderArchive ────────────────────────────────────────────────────────────
 
 export function renderArchive(briefs) {
+  const corrected = briefs.filter(b => getMcCorrection(b.date)).map(b => b.date).sort();
+  const correctionNote = corrected.length
+    ? `<p class="sub"><strong>Correction (${CORRECTED_ON}).</strong> The total market-cap change on ` +
+      `${corrected.length} briefs, ${esc(prettyDay(corrected[0]))} to ${esc(prettyDay(corrected.at(-1)))}, came ` +
+      `from a data feed later found to be wrong. Each affected brief carries a note with the figure derived ` +
+      `from our own stored snapshots; the original text is left as published.</p>`
+    : '';
   const explainedLabels = {
     'well-explained':   'Drivers identified',
     'partly-explained': 'Partly explained',
@@ -1299,6 +1306,7 @@ export function renderArchive(briefs) {
 
     <h1>Every brief</h1>
     <p class="sub">One per day. Each tagged by how much of the move the data actually accounts for.</p>
+    ${correctionNote}
     <div class="entries">
       ${rows || '<p style="color:var(--muted)">No briefs yet.</p>'}
     </div>
@@ -1328,6 +1336,57 @@ const PUBLISH_HOUR_UTC = 7;
 
 /** The minimum a brief must have to be worth publishing. Sentiment alone is not a
  *  market read — the headline figure and at least one major price must be real. */
+// ── Market-cap corrections ──────────────────────────────────────────────────
+// Briefs stored before 2026-10-03 carry CoinGecko's broken 24h market-cap change
+// (see fetchSignals). The stored pages are left exactly as published; a banner
+// with the figure derived from our own snapshots is added when they are served.
+// Rows written after the fix record their source and are never flagged.
+const CORRECTED_ON = '3 October 2026';
+const mcCorrections = new Map();   // date → correction | null. Stored rows never change.
+
+export function getMcCorrection(date) {
+  if (mcCorrections.has(date)) return mcCorrections.get(date);
+  let result = null;
+  try {
+    const row  = getDailyBrief(date);
+    const prev = row && getPreviousBrief(date);
+    const s = row && JSON.parse(row.signals_json);
+    const p = prev && JSON.parse(prev.signals_json);
+    const published = s?.market?.total_market_cap_change_24h_pct;
+    const gapH = (Date.parse(s?.as_of_utc) - Date.parse(p?.as_of_utc)) / 3_600_000;
+    if (s && !s.market?.total_market_cap_change_24h_source && published != null
+        && s.market?.total_market_cap_usd && p?.market?.total_market_cap_usd
+        && gapH >= MC_GAP_MIN_H && gapH <= MC_GAP_MAX_H) {
+      const actual = +((s.market.total_market_cap_usd / p.market.total_market_cap_usd - 1) * 100).toFixed(2);
+      if (Math.abs(actual - published) > MC_DISAGREE_PP) result = { published, actual };
+    }
+  } catch { /* unparseable row — no banner rather than a wrong one */ }
+  mcCorrections.set(date, result);
+  return result;
+}
+
+/** Insert the correction banner above the page's question heading, if the date needs one. */
+export function withMcCorrection(html, date, kind = 'brief') {
+  const c = html && getMcCorrection(date);
+  if (!c) return html;
+  const body = kind === 'sector'
+    ? `The whole-market figure on this page (${fmtPct(c.published)}) came from a data feed later found ` +
+      `to be wrong; from our own snapshots the market moved <strong>${fmtPct(c.actual)}</strong>. This ` +
+      `sector's own move is unaffected — it is checked against its constituents. The comparison in the ` +
+      `written read is left as published.`
+    : `This page shows the total market cap moving ${fmtPct(c.published)} over 24h. That figure came from ` +
+      `a data feed later found to be wrong; from our own stored snapshots the move was ` +
+      `<strong>${fmtPct(c.actual)}</strong>. The written read below is based on the wrong figure and is ` +
+      `left as published.`;
+  const banner = `<aside class="col" role="note" style="margin:18px 0 6px;padding:12px 16px;` +
+    `border:1px solid var(--line,#e6e7ec);border-left:3px solid #e68a00;border-radius:8px;` +
+    `background:var(--card,#f7f8fa);font-size:14px;line-height:1.55">` +
+    `<strong>Correction.</strong> ${body} <em>(Corrected ${CORRECTED_ON}.)</em></aside>`;
+  const out = html.replace(/<h[12] class="col( brief-q)?">/, (m) => banner + m);
+  if (out === html) console.warn(`[correction] no anchor found on ${kind} page for ${date}`);
+  return out;
+}
+
 function hasCoreData(signals) {
   return signals?.market?.total_market_cap_usd != null
       && signals?.market?.total_market_cap_change_24h_pct != null
@@ -1368,7 +1427,7 @@ export async function getBriefHtml(date, { force = false } = {}) {
   // Past date — serve from DB only
   if (target !== today) {
     const row = getDailyBrief(target);
-    return row ? row.html : null;
+    return row ? withMcCorrection(row.html, target) : null;
   }
 
   // Today — memory cache → DB → generate fresh.
@@ -1383,8 +1442,9 @@ export async function getBriefHtml(date, { force = false } = {}) {
   // Only the in-memory cache is bypassed, because that is what can be stale.
   const saved = getDailyBrief(today);
   if (saved) {
-    cacheForDate(today, { page: saved.html });
-    return saved.html;
+    const page = withMcCorrection(saved.html, today);
+    cacheForDate(today, { page });
+    return page;
   }
 
   // Not published yet — hand back yesterday's rather than generating early.
@@ -1394,7 +1454,7 @@ export async function getBriefHtml(date, { force = false } = {}) {
   // publishing entirely from 2026-08-12 to 2026-08-14.
   if (!force && beforePublishHour()) {
     const prev = getPreviousBrief(today);
-    if (prev?.html) return prev.html;
+    if (prev?.html) return withMcCorrection(prev.html, prev.date);
   }
 
   const signals   = await fetchSignals();
@@ -1468,12 +1528,12 @@ export async function getHomepageHtml() {
   // Use the row's own date throughout — before 06:00 this is yesterday's brief,
   // and its sparklines, recent list and sector band must match it, not today.
   const rowDate = row.date;
-  const html = renderBrief(
+  const html = withMcCorrection(renderBrief(
     JSON.parse(row.signals_json),
     synthesisFromRow(row),
     getRecentBriefs(rowDate, 6),
     { landing: true, honesty, spark: getSparkSeries(rowDate), sectorMoves: getSectorMovesForDate(rowDate) },
-  );
+  ), rowDate);
   cacheForDate(today, { home: html });
   return html;
 }
