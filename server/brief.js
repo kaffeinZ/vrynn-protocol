@@ -14,6 +14,12 @@ const FF_CALENDAR  = 'https://nfs.faireconomy.media/ff_calendar_thisweek.json';
 const CT_RSS       = 'https://cointelegraph.com/rss';
 const DECRYPT_RSS  = 'https://decrypt.co/feed';
 
+// Market-cap change is derived from yesterday's snapshot only when the two are
+// roughly a day apart; outside this window the figure is not a 24h change.
+const MC_GAP_MIN_H   = 20;
+const MC_GAP_MAX_H   = 28;
+const MC_DISAGREE_PP = 1;     // log when CoinGecko's own figure differs by more
+
 // ── Synthesis prompt ────────────────────────────────────────────────────────
 const SYSTEM_PROMPT = `You are the synthesis engine for Vrynn's daily crypto market brief. Your readers are serious, financially literate people who want to understand what happened in the market today and what it coincided with — not to be told what to do. Your entire value is disciplined honesty: you separate fact from correlation from the unknown.
 
@@ -250,6 +256,37 @@ export async function fetchSignals() {
     } catch { /* unparseable older row — leave null */ }
   }
 
+  // Total market cap 24h change — derived from our own stored snapshot, not taken
+  // from CoinGecko. Their `market_cap_change_percentage_24h_usd` read ~2.5–3pp low
+  // every day from 2026-08-21 (found 2026-10-03): the cap rose $2.25T → $2.89T
+  // while the field printed a fall on most days, and headlines repeated it.
+  // CoinGecko's figure is kept alongside for comparison and is used only when no
+  // usable snapshot exists — and then it is flagged, never silently trusted.
+  const cgMcChange = g?.market_cap_change_percentage_24h_usd ?? null;
+  const todayMc    = g?.total_market_cap?.usd ?? null;
+  let mcChange       = cgMcChange;
+  let mcChangeSource = cgMcChange == null ? null : 'coingecko-unverified';
+  if (prevRow && todayMc != null) {
+    try {
+      const prev  = JSON.parse(prevRow.signals_json);
+      const gapH  = (Date.now() - Date.parse(prev?.as_of_utc)) / 3_600_000;
+      const prevMc = prev?.market?.total_market_cap_usd;
+      // Only a ~24h gap is a 24h change. A late retry can push it well past that.
+      if (prevMc && gapH >= MC_GAP_MIN_H && gapH <= MC_GAP_MAX_H) {
+        mcChange       = +((todayMc / prevMc - 1) * 100).toFixed(2);
+        mcChangeSource = 'derived';
+      }
+    } catch { /* unparseable older row — fall back below */ }
+  }
+  if (mcChangeSource === 'coingecko-unverified') {
+    await notifyAdmin(`market-cap change UNVERIFIED for ${today}`,
+      `No usable ~24h snapshot from ${yesterday}; publishing CoinGecko's ${cgMcChange?.toFixed(2)}%, ` +
+      'which has read ~2.5–3pp low since 2026-08-21.');
+  } else if (mcChangeSource === 'derived' && cgMcChange != null
+             && Math.abs(cgMcChange - mcChange) > MC_DISAGREE_PP) {
+    console.warn(`[brief] market-cap change: derived ${mcChange}% vs CoinGecko ${cgMcChange.toFixed(2)}% — using derived`);
+  }
+
   // ForexFactory — forward schedule only; this feed never populates `actual`.
   const macroToday    = filterFfEvents(ffAll, today);
   const macroYesterday = filterFfEvents(ffAll, yesterday);
@@ -261,7 +298,7 @@ export async function fetchSignals() {
   try {
     const catsFetchedUtc = new Date().toISOString();
     const cats = await fetchCategories();
-    sectorSpike = await detectSectorSpike(cats, g?.market_cap_change_percentage_24h_usd ?? null);
+    sectorSpike = await detectSectorSpike(cats, mcChange);
 
     // Keep only the curated twelve (the full catalogue is ~350KB and would bloat
     // every stored row). The sector run reuses this rather than fetching its own
@@ -299,7 +336,10 @@ export async function fetchSignals() {
     as_of_utc:  new Date().toISOString(),
     market: {
       total_market_cap_usd:          g?.total_market_cap?.usd          ?? null,
-      total_market_cap_change_24h_pct: g?.market_cap_change_percentage_24h_usd ?? null,
+      total_market_cap_change_24h_pct: mcChange,
+      // 'derived' (from our stored snapshot) or 'coingecko-unverified'. See fetchSignals.
+      total_market_cap_change_24h_source: mcChangeSource,
+      coingecko_reported_change_24h_pct: cgMcChange,
       btc_dominance_pct:             g?.market_cap_percentage?.btc     ?? null,
       btc_dominance_change_24h_pct:  btcDominanceChange,
       eth_dominance_pct:             g?.market_cap_percentage?.eth     ?? null,
