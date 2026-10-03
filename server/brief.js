@@ -501,6 +501,38 @@ function modelView(state) {
   return rest;
 }
 
+// Direction guard. The model has published the wrong sign: 10-01 "Market up 1.6%"
+// on a stored −1.6%, and a 09-13 rewrite "rose 0.76%" on −0.76%. Checked in code,
+// like the banned phrases, because the prompt cannot be relied on for it. Below
+// the dead band a "flat" read is fair and the sign is not policed.
+const DIRECTION_DEAD_BAND = 0.1;   // % total market-cap change
+const UP_WORDS   = /\b(up|rose|rises|risen|gain|gains|gained|climb|climbs|climbed|higher|advanced|rallied|edges up|edged up)\b/;
+const DOWN_WORDS = /\b(down|fell|falls|fallen|drop|drops|dropped|slip|slips|slipped|declined|declines|lower|slid|drifts lower|edged lower)\b/;
+const firstDirection = (text) => {
+  const t = String(text ?? '').toLowerCase();
+  const u = t.search(UP_WORDS), d = t.search(DOWN_WORDS);
+  if (u < 0 && d < 0) return null;
+  if (u < 0) return 'down';
+  if (d < 0) return 'up';
+  return u < d ? 'up' : 'down';
+};
+export function checkDirection(parsed, changePct) {
+  if (changePct == null || Math.abs(changePct) < DIRECTION_DEAD_BAND) return;
+  const want = changePct > 0 ? 'up' : 'down';
+  if (parsed.direction && parsed.direction !== want && parsed.direction !== 'mixed')
+    throw new Error(`direction "${parsed.direction}" but market moved ${changePct}%`);
+  // Headline: only the word attached to "market" — "Market down, BTC up" is legitimate.
+  const hm = String(parsed.headline ?? '').toLowerCase().match(/market(?: cap)?\s+(?:\w+\s+)?(up|down|rose|fell|rises|falls|gains|slips|drops|climbs|edges up|drifts lower)/);
+  if (hm && firstDirection(hm[1]) !== want)
+    throw new Error(`headline says market ${hm[1]} but it moved ${changePct}%`);
+  // The brief's first sentence states the market move; its first direction word must agree.
+  const first = String(parsed.brief ?? '').split(/(?<=\.)\s/)[0];
+  const fd = firstDirection(first);
+  if (fd && fd !== want) throw new Error(`first sentence reads ${fd} but market moved ${changePct}%`);
+}
+
+const mcChangeOf = (st) => st?.market?.total_market_cap_change_24h_pct ?? null;
+
 export async function synthesize(marketState, opts = {}) {
   const system = opts.mode === 'sector' ? SYSTEM_PROMPT + SECTOR_PROMPT : SYSTEM_PROMPT;
   const label  = opts.mode === 'sector' ? 'sector read' : 'brief';
@@ -518,6 +550,7 @@ export async function synthesize(marketState, opts = {}) {
     try {
       const { parsed, reason } = await callModel(userPrompt, attempts[i], system, config.aiModel);
       if (reason === 'length') throw new Error('completion truncated (finish_reason=length)');
+      if (opts.mode !== 'sector') checkDirection(parsed, mcChangeOf(marketState));
       return parsed;
     } catch (err) {
       const last = i === attempts.length - 1;
@@ -527,6 +560,7 @@ export async function synthesize(marketState, opts = {}) {
         // empty completion, which no amount of retrying the same model fixes.
         try {
           const { parsed } = await callModel(userPrompt, 2000, system, config.aiModelFallback);
+          if (opts.mode !== 'sector') checkDirection(parsed, mcChangeOf(marketState));
           console.error(`[brief] recovered via fallback model ${config.aiModelFallback}`);
           return parsed;
         } catch (fbErr) {
