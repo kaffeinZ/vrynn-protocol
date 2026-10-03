@@ -42,7 +42,7 @@ Vrynn is in active development and the product is still taking shape. Features, 
 >   pm2 log line `[brief] market-cap change: derived …` appears and the headline uses the derived figure.
 > - **62 briefs rewritten (`0279baa`)** 07-25 → 10-03 from their own stored inputs with both
 >   figures corrected. Originals verbatim in `original_*` columns (+ `rewritten_at`, `rewrite_fixes`);
->   pre-rewrite DB backup taken. Brief pages show a small "Rewritten" note; sector pages keep the
+>   pre-rewrite DB backup: `backups/vrynn-2026-10-03-pre-rewrite.db` (gitignored). Brief pages show a small "Rewritten" note; sector pages keep the
 >   correction banner (not rewritten); archive note explains. Footnote/banner logic: `getPageNote()`.
 > - **Funding 100x too high (`600984b`)** — Coinalyze is already in %; field now `rate_8h_pct`.
 >   The 7 un-rewritten rows still carry the old `rate_8h` (same unit) + wrong `annualized_pct`.
