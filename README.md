@@ -12,8 +12,8 @@ Vrynn is in active development and the product is still taking shape. Features, 
 > Editing this file is documentation only; it cannot affect the running server.
 
 > ### ⏩ RESUME HERE — current state (update this block every session)
-> **Last touched:** 2026-10-03. Site is healthy and publishing daily. The headline market number
-> was wrong for six weeks — now fixed and corrected publicly (see below).
+> **Last touched:** 2026-10-03. Site healthy. Scoping P7.1 surfaced four data/prompt defects in the
+> published briefs — all fixed at source, 62 briefs rewritten (see Done). P7.1 is scoped, not built.
 >
 > **NEXT: P7.1 — context on every number.** See *P7 — Brief depth* below. Scoped 2026-10-03, ready
 > to build (propose the code first, per CLAUDE.md):
@@ -40,9 +40,20 @@ Vrynn is in active development and the product is still taking shape. Features, 
 >   `market.total_market_cap_change_24h_source` (`derived` / `coingecko-unverified` → Telegram alert),
 >   CoinGecko's raw figure kept in `coingecko_reported_change_24h_pct`. **Verify 10-04 06:00:** the
 >   pm2 log line `[brief] market-cap change: derived …` appears and the headline uses the derived figure.
-> - **Public corrections (`174ac58`).** 44 briefs (08-21 → 10-03) get a correction banner at serve
->   time — brief pages, homepage, sector pages, archive note. Stored HTML untouched. Detection is
->   computed from rows (no list to maintain). OG preview images left uncorrected — deliberate.
+> - **62 briefs rewritten (`0279baa`)** 07-25 → 10-03 from their own stored inputs with both
+>   figures corrected. Originals verbatim in `original_*` columns (+ `rewritten_at`, `rewrite_fixes`);
+>   pre-rewrite DB backup taken. Brief pages show a small "Rewritten" note; sector pages keep the
+>   correction banner (not rewritten); archive note explains. Footnote/banner logic: `getPageNote()`.
+> - **Funding 100x too high (`600984b`)** — Coinalyze is already in %; field now `rate_8h_pct`.
+>   The 7 un-rewritten rows still carry the old `rate_8h` (same unit) + wrong `annualized_pct`.
+> - **Model-input guards (`c89ee9c`, `e99cede`, `166c24a`, `ff46daa`):** funding described only vs
+>   the 0.01%/8h baseline and sent only when notable (>0.02 or <−0.005); `sector_source` never sent
+>   (it leaked unvalidated RWA −34%/+50% into 08-23/08-25); direction guard rejects a wrong-sign
+>   headline/first sentence (validated on 129 briefs). All in `modelView()`/`checkDirection()`.
+>
+> **Open follow-ups (not started):** (1) model still speculates "positioning ahead of macro events" /
+> "momentum" on ~8–10 briefs — honesty bar, needs a guard like the others; (2) a completed macro print
+> can also appear in `macro.scheduled` (10-03 jobs data "released" and "later today") — de-dupe.
 >
 > **Done on 2026-09-20/27:**
 > - CoinGecko Demo key + 429 retry — sector pages back to 11–12/12 (were 5/9/9). Verified over a week.
@@ -561,6 +572,7 @@ the app on purpose — a check that dies with the process it is checking is not 
 hits the site, not the DB, so the whole chain (cron → process → nginx → Cloudflare) is exercised.
 
 ### Daily Log
+- **2026-10-03 (b)** — Also found: funding 100x too high since launch (51 briefs quoted ~500% annualized, 5 headlines said "elevated"); raw sector snapshot leaking into the brief model; wrong-sign headlines. Fixed each in code, then rewrote 62 briefs from stored inputs (4 dry-run rounds, audited for figures, sectors, funding, direction, banned phrases). Honesty stat moved 40% → 45%.
 - **2026-10-03** — Scoping P7.1 surfaced that CoinGecko's 24h total market-cap change had been ~2.5–3pp low on every brief since 08-21 (44 briefs; many with the wrong direction, e.g. 09-27 published −2.16%, real +0.68%; 10-03 −4.81% vs −1.55%). It also inflated `sector_spike.divergence_pp`. Sector moves were unaffected (constituent-validated). Fixed at source (`9c7c792`) and corrected publicly with serve-time banners (`174ac58`). Lesson: a figure we publish daily was never cross-checked against our own stored levels — every headline number needs the same validation bar the sectors got.
 - **2026-09-27 (b)** — **M0.5 done.** `/privacy` live: operator "Vrynn" + `privacy@vrynn.xyz` (no personal name, no company — decided), Cloudflare + Hetzner named, unsubscribe = hard delete. Contact address built on Cloudflare Email Routing → masked alias; two traps hit setting it up: custom addresses only appear after the domain is onboarded, and the rule's action defaults in a way that silently **dropped** three test mails before it was set to "Send to an email". Footer links on brief/archive/sector + a line under the subscribe form; deliberately NOT in `sitemap.xml`. **Sector pages serve stored HTML, so their footer link only appears after the next 06:00 regeneration — the "stored HTML goes stale" debt, hit for the 4th time.**
 - **2026-09-27** — CoinGecko key fix verified over a week: sector pages 5/9/9 before → 11,12,12,12,12,12,12 from 09-21. 09-26 published tiles-only (synthesis failed); `check-published.sh` caught it at 13:30 and 09-27 recovered unattended — both 08-16 guards working on a real failure. Subscribers 8 → 14. Added **M0.5 privacy notice** ahead of M1: collection is live, no `/privacy` page exists.
