@@ -489,10 +489,15 @@ const fundingNotable = (fr) => ['BTC', 'ETH'].some(k => {
   return v != null && (v > FUNDING_NOTABLE_ABOVE || v < FUNDING_NOTABLE_BELOW);
 });
 
-/** What the model sees: the stored state minus fields that are silent today. */
+/** What the model sees: the stored state minus fields that are silent today.
+ *  sector_source is ALWAYS removed: it is the raw, unvalidated CoinGecko snapshot
+ *  kept for the sector run. Sent to the model, it let the brief cite sector moves
+ *  the guard exists to block (08-23 "RWA dropped 34.0%", 08-25 "50% surge in RWA").
+ *  Validated sector news reaches the model only as sector_spike. */
 function modelView(state) {
-  if (!state || !('funding_rates' in state) || fundingNotable(state.funding_rates)) return state;
-  const { funding_rates, ...rest } = state;
+  if (!state) return state;
+  const { sector_source, funding_rates, ...rest } = state;
+  if (funding_rates !== undefined && fundingNotable(funding_rates)) rest.funding_rates = funding_rates;
   return rest;
 }
 
