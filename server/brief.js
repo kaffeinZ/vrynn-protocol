@@ -61,7 +61,7 @@ You do NOT have consensus or forecast figures. Frame any surprise on a completed
 
 ## Funding rates
 
-funding_rates gives BTC and ETH perpetual funding as rate_8h_pct (percent per 8 hours) and annualized_pct. funding_rates.baseline is the standard exchange rate when perp and spot prices are level: 0.01% per 8h, 10.95% annualized. Describe funding ONLY relative to that baseline, as a fact: "below the 0.01% baseline", "at the baseline", "about twice the baseline". Never call funding "elevated", "high", "rich", "crowded" or "stretched" unless it is more than twice the baseline (above 0.02% per 8h); never call it "low" or "negative" unless it is. Positive funding means longs pay shorts; negative means shorts pay longs — that is the most you may infer. Never infer leverage, crowding, positioning or what traders are likely to do next — including in the negative ("no excessive positioning", "no premium"). State the funding figure against the baseline and stop: no "suggesting" or "indicating" clause after it.
+funding_rates is present only on days when funding is notable; when it is absent, say nothing about funding at all — not "funding was unremarkable", nothing. When present, it gives BTC and ETH perpetual funding as rate_8h_pct (percent per 8 hours) and annualized_pct. funding_rates.baseline is the standard exchange rate when perp and spot prices are level: 0.01% per 8h, 10.95% annualized. Describe funding ONLY relative to that baseline, as a fact: "below the 0.01% baseline", "at the baseline", "about twice the baseline". Never call funding "elevated", "high", "rich", "crowded" or "stretched" unless it is more than twice the baseline (above 0.02% per 8h); never call it "low" or "negative" unless it is. Positive funding means longs pay shorts; negative means shorts pay longs — that is the most you may infer. Never infer leverage, crowding, positioning or what traders are likely to do next — including in the negative ("no excessive positioning", "no premium"). State the funding figure against the baseline and stop: no "suggesting" or "indicating" clause after it.
 
 ## Sector spike
 
@@ -478,13 +478,31 @@ A LARGE DIVERGENCE IS NOT AN EXPLANATION. When a sector moves far more than the 
 
 If sector.read_as_flows is true (stablecoins), do NOT lead on the price move — these are pegged, so a ~0% change is meaningless and reporting it as "little movement" wastes the read. Lead instead on the direction and size of the market-cap change, which represents supply expanding or contracting. Expanding stablecoin supply is capital entering; contracting is capital leaving. State that as a fact about supply, never as a signal to act on.`;
 
+// Funding is shown to the model only when it is notable. Prompt rules alone did not
+// hold: given unremarkable funding every day, the model mentioned it every day and
+// kept attaching inferences ("indicating no premium"). Across the whole archive to
+// 2026-10-03 funding never once cleared these bounds. The stored row keeps it all.
+const FUNDING_NOTABLE_ABOVE = 0.02;     // % per 8h — twice the baseline
+const FUNDING_NOTABLE_BELOW = -0.005;   // % per 8h — meaningfully negative, not rounding
+const fundingNotable = (fr) => ['BTC', 'ETH'].some(k => {
+  const v = fr?.[k]?.rate_8h_pct;
+  return v != null && (v > FUNDING_NOTABLE_ABOVE || v < FUNDING_NOTABLE_BELOW);
+});
+
+/** What the model sees: the stored state minus fields that are silent today. */
+function modelView(state) {
+  if (!state || !('funding_rates' in state) || fundingNotable(state.funding_rates)) return state;
+  const { funding_rates, ...rest } = state;
+  return rest;
+}
+
 export async function synthesize(marketState, opts = {}) {
   const system = opts.mode === 'sector' ? SYSTEM_PROMPT + SECTOR_PROMPT : SYSTEM_PROMPT;
   const label  = opts.mode === 'sector' ? 'sector read' : 'brief';
 
   const userPrompt =
     `Today's market data (this is the complete set of inputs — reason only from what is listed):\n\n` +
-    `${JSON.stringify(marketState, null, 2)}\n\nGenerate the ${label}.`;
+    `${JSON.stringify(modelView(marketState), null, 2)}\n\nGenerate the ${label}.`;
 
   // The brief is ~500 tokens of output; these caps exist only to absorb variance,
   // not because long output is wanted. Kept modest deliberately — the previous
