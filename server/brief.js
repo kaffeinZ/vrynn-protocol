@@ -1302,10 +1302,11 @@ export function renderArchive(briefs) {
   const banners   = briefs.filter(b => !getRewrite(b.date) && getMcCorrection(b.date)).length;
   const correctionNote = rewritten.length
     ? `<p class="sub"><strong>Correction (${CORRECTED_ON}).</strong> ${rewritten.length} briefs, ` +
-      `${esc(prettyDay(rewritten[0]))} to ${esc(prettyDay(rewritten.at(-1)))}, were rewritten after two ` +
-      `data errors were found: a wrong total market-cap change from one feed (from 21 August) and a funding ` +
-      `rate overstated a hundredfold. Each was regenerated from its own day's data with the figures ` +
-      `corrected, and is marked as rewritten.</p>`
+      `${esc(prettyDay(rewritten[0]))} to ${esc(prettyDay(rewritten.at(-1)))}, were regenerated after ` +
+      `errors were found in what they were given: a wrong total market-cap change from one feed (from 21 ` +
+      `August), a funding rate overstated a hundredfold, and calendar data that let past events read as ` +
+      `upcoming. Each was rebuilt from its own day's data with the figures corrected, and each page says ` +
+      `what changed on it.</p>`
     : banners
     ? `<p class="sub"><strong>Correction (${CORRECTED_ON}).</strong> The total market-cap change on ` +
       `${banners} briefs came from a data feed later found to be wrong; each carries a note with the ` +
@@ -1492,14 +1493,21 @@ export function withMcCorrection(html, date, kind = 'brief') {
   const { mc, rewrite } = getPageNote(date);
 
   if (kind === 'brief' && rewrite) {
+    // Name only what was actually wrong on this page. 'macro' (stale calendar fields
+    // in the input) is not claimed as an error — it was not detectable per page.
     const what = [];
     if (rewrite.fixes.includes('market') && mc) what.push(`a wrong total market-cap change (${fmtPct(mc.published)})`);
     if (rewrite.fixes.includes('funding')) what.push('an overstated funding rate');
+    if (rewrite.fixes.includes('speculation')) what.push('speculative wording about market positioning');
     const when = new Date(rewrite.at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const list = what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what.at(-1)}` : what[0];
+    const body = list
+      ? `The original version of this brief used ${list}; it was regenerated from the same day's data ` +
+        `with the figures corrected and stricter checks on its inputs.`
+      : `Regenerated from the same day's data with stricter checks on which scheduled events it was ` +
+        `given; no figures on this page changed.`;
     const note = `<p class="col" role="note" style="margin:16px 0 4px;font-size:13px;line-height:1.5;` +
-      `color:var(--muted,#5b6070)"><strong>Rewritten ${esc(when)}.</strong> The original version of this ` +
-      `brief used ${what.join(' and ') || 'a figure later found to be wrong'}; it was regenerated from the ` +
-      `same day's data with the figures corrected.</p>`;
+      `color:var(--muted,#5b6070)"><strong>Rewritten ${esc(when)}.</strong> ${body}</p>`;
     return insertAboveHeading(html, note, kind, date);
   }
 
