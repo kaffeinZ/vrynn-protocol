@@ -407,7 +407,8 @@ const BANNED_VERDICT = [
 export const BANNED_SPECULATION = [
   'positioning', 'momentum', 'consolidation', 'continuation of', 'risk appetite',
   'risk-on', 'risk-off', 'profit-taking', 'profit taking', 'capitulation',
-  'may reflect', 'likely reflects', 'likely reflect',
+  'reflect',          // "may reflect", "partly reflects", "likely reflecting" — all guesses at a mechanism
+  'repricing', 'points to', 'positional stress',
 ];
 // We are never given consensus figures, so any of these means the model invented one.
 const BANNED_CONSENSUS = [
