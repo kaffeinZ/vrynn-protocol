@@ -56,9 +56,13 @@ Vrynn is in active development and the product is still taking shape. Features, 
 >   still indexed (Google overrode the tag), so the flag was `/brief/today` — intended. Tidy-up only.
 > - **10-04 06:00 verified:** `derived 0.52% vs CoinGecko -2.12%`, headline "Market edges up 0.5%".
 >
-> **Open follow-ups (not started):** (1) model still speculates "positioning ahead of macro events" /
-> "momentum" on ~8–10 briefs — honesty bar, needs a guard like the others; (2) a completed macro print
-> can also appear in `macro.scheduled` (10-03 jobs data "released" and "later today") — de-dupe.
+> - **Second rewrite, all 71 briefs (`d017c0e`, `5d87898`, `8e7e196`, 10-04):** `BANNED_SPECULATION`
+>   (positioning, momentum, reflect, repricing, points to…) enforced in code; `modelView()` also drops
+>   legacy `macro_today`/`macro_recent_24h` (yesterday's calendar read as "later today"), same-day events
+>   already past at run time, and forecast figures. Notes name only per-page errors; calendar-only pages
+>   say no figures changed. Backup `backups/vrynn-2026-10-04-pre-rewrite2.db`. 0 live briefs fail any ban.
+>   **Known limit:** word bans can't catch every invented fact — a cut/hike ban was tried and dropped
+>   (real Fed decisions arrive via `macro.completed`). Spot-read new briefs for unsupported claims.
 >
 > **Done on 2026-09-20/27:**
 > - CoinGecko Demo key + 429 retry — sector pages back to 11–12/12 (were 5/9/9). Verified over a week.
