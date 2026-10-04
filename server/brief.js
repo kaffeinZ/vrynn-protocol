@@ -849,13 +849,13 @@ export function renderBrief(signals, synthesis, recentBriefs = [], opts = {}) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(desc)}">
-<link rel="canonical" href="https://vrynn.xyz/brief/${esc(signals.date)}">
+<link rel="canonical" href="${landing ? 'https://vrynn.xyz/' : `https://vrynn.xyz/brief/${esc(signals.date)}`}">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Vrynn">
 <meta property="og:title" content="${esc(synthesis?.headline || title)}">
 <meta property="og:description" content="${esc(desc)}">
-<meta property="og:url" content="https://vrynn.xyz/brief/${esc(signals.date)}">
+<meta property="og:url" content="${landing ? 'https://vrynn.xyz/' : `https://vrynn.xyz/brief/${esc(signals.date)}`}">
 <meta property="og:image" content="https://vrynn.xyz/og/${esc(signals.date)}.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
