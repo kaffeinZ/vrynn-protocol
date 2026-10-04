@@ -115,7 +115,7 @@ Input (abridged): market cap −2.4%, BTC −2.1%, SOL −3.1%; US CPI released 
 Note it says "coincided with" and "consistent with", never "because of", and grades itself partly-explained rather than claiming CPI caused the drop.
 
 Example B — a quiet day with no catalyst. This is the behaviour that matters most.
-Input (abridged): market cap −0.8%, BTC −0.6%, SOL −0.9%; Saturday; macro_today empty; no notable news; 24h liquidations $12M; Fear & Greed 52 (Neutral).
+Input (abridged): market cap −0.8%, BTC −0.6%, SOL −0.9%; Saturday; macro.scheduled empty; no notable news; 24h liquidations $12M; Fear & Greed 52 (Neutral).
 
 {
   "headline": "Market drifts 0.8% lower on a quiet weekend with no clear catalyst.",
@@ -399,6 +399,16 @@ const BANNED_VERDICT = [
   'bullish', 'bearish', 'oversold', 'overbought', 'load up', 'price target',
   'will reach', 'could reach', 'poised to', 'ready to bounce', 'should buy', 'should sell',
 ];
+// Speculation about market mechanics the data cannot show — a guess dressed as insight.
+// "Looks like low-liquidity drift" stays allowed: it is the prompt's own sanctioned
+// "no clear catalyst" wording. Measured on the archive 2026-10-04: these appeared in
+// ~6 published briefs ("likely reflects positioning ahead of…", "continuation of prior
+// positioning", "may have weighed on risk appetite").
+export const BANNED_SPECULATION = [
+  'positioning', 'momentum', 'consolidation', 'continuation of', 'risk appetite',
+  'risk-on', 'risk-off', 'profit-taking', 'profit taking', 'capitulation',
+  'may reflect', 'likely reflects', 'likely reflect',
+];
 // We are never given consensus figures, so any of these means the model invented one.
 const BANNED_CONSENSUS = [
   'vs expected', 'versus expected', 'vs forecast', 'versus forecast', 'consensus',
@@ -454,6 +464,8 @@ async function callModel(userPrompt, maxTokens, system = SYSTEM_PROMPT, model = 
   if (causal.length) throw new Error(`banned causal phrase(s): ${causal.join(', ')}`);
   const verdict = BANNED_VERDICT.filter(p => prose.includes(p));
   if (verdict.length) throw new Error(`verdict/advice term(s): ${verdict.join(', ')}`);
+  const guessed = BANNED_SPECULATION.filter(p => prose.includes(p));
+  if (guessed.length) throw new Error(`speculative term(s): ${guessed.join(', ')}`);
   const invented = BANNED_CONSENSUS.filter(p => prose.includes(p));
   if (invented.length) throw new Error(`fabricated consensus: ${invented.join(', ')}`);
 
@@ -494,10 +506,24 @@ const fundingNotable = (fr) => ['BTC', 'ETH'].some(k => {
  *  kept for the sector run. Sent to the model, it let the brief cite sector moves
  *  the guard exists to block (08-23 "RWA dropped 34.0%", 08-25 "50% surge in RWA").
  *  Validated sector news reaches the model only as sector_spike. */
-function modelView(state) {
+export function modelView(state) {
   if (!state) return state;
-  const { sector_source, funding_rates, ...rest } = state;
+  // macro_today / macro_recent_24h are legacy copies kept so old rows still render.
+  // macro_recent_24h is YESTERDAY's calendar: times without dates, every item marked
+  // "scheduled" — the model read it as "later today" (10-03 listed the jobs data as
+  // both released and upcoming). macro.scheduled/completed are the real inputs.
+  const { sector_source, funding_rates, macro_today, macro_recent_24h, ...rest } = state;
   if (funding_rates !== undefined && fundingNotable(funding_rates)) rest.funding_rates = funding_rates;
+  // Only events still ahead of the run are "scheduled". The calendar feed never fills
+  // in results, so an event earlier today (09-30: CPI at 01:30, run at 06:00) still
+  // reads "scheduled" and was presented as upcoming. The prompt says no forecast
+  // figures are provided; make that true too.
+  if (Array.isArray(rest.macro?.scheduled)) {
+    const nowHm = String(state.as_of_utc ?? '').slice(11, 16);
+    rest.macro = { ...rest.macro, scheduled: rest.macro.scheduled
+      .filter(e => !nowHm || !e.time_utc || e.time_utc >= nowHm)
+      .map(({ forecast, ...e }) => e) };
+  }
   return rest;
 }
 
