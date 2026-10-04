@@ -51,6 +51,11 @@ Vrynn is in active development and the product is still taking shape. Features, 
 >   (it leaked unvalidated RWA −34%/+50% into 08-23/08-25); direction guard rejects a wrong-sign
 >   headline/first sentence (validated on 129 briefs). All in `modelView()`/`checkDirection()`.
 >
+> - **Homepage canonical (`ef52212`, 10-04):** `/` now self-canonical (was `/brief/<today>`). Triggered by a
+>   Search Console "alternative page with proper canonical tag" email; URL Inspection showed `/` was
+>   still indexed (Google overrode the tag), so the flag was `/brief/today` — intended. Tidy-up only.
+> - **10-04 06:00 verified:** `derived 0.52% vs CoinGecko -2.12%`, headline "Market edges up 0.5%".
+>
 > **Open follow-ups (not started):** (1) model still speculates "positioning ahead of macro events" /
 > "momentum" on ~8–10 briefs — honesty bar, needs a guard like the others; (2) a completed macro print
 > can also appear in `macro.scheduled` (10-03 jobs data "released" and "later today") — de-dupe.
