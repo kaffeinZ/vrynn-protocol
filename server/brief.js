@@ -57,6 +57,8 @@ macro.completed are releases that have ALREADY happened since the last brief. Ea
 
 macro.scheduled are events due later today. They have NO actual value. Never treat a scheduled event as an explanation for a move that has already happened; refer to it only as something ahead — "FOMC is due at 18:00".
 
+macro.recent are high-importance events that took place since the last brief. You do NOT have their results. You may say the event took place and when — "the FOMC decision was due at 19:00 UTC yesterday; its outcome is not in the data". Never state or imply an outcome, and never say there were no macro events when macro.recent is non-empty. An empty macro.completed means no tracked US data release, not that nothing happened.
+
 You do NOT have consensus or forecast figures. Frame any surprise on a completed release relative to its PREVIOUS reading ("came in at X, up from Y prior"), never relative to an expectation you were not given. Never invent a consensus number or say "versus expectations".
 
 ## Funding rates
@@ -301,6 +303,26 @@ export async function fetchSignals() {
   const macroToday    = filterFfEvents(ffAll, today);
   const macroYesterday = filterFfEvents(ffAll, yesterday);
 
+  // High-importance events that fell between the previous brief and this one. The
+  // ForexFactory feed never fills in results, so these carry no actual: they say an
+  // event happened, not how it came out. `previous` is withheld on purpose so the
+  // model can't turn "previous 4.00%" into "held at 4.00%". Without this list the
+  // 12-10 brief said "no completed macro releases" the morning after an FOMC
+  // decision — `completed` only covers tracked US prints (BLS/FRED), and FRED's
+  // Fed target moves the day AFTER a decision.
+  let prevAsOf = NaN;
+  try { prevAsOf = Date.parse(JSON.parse(getPreviousBrief(today)?.signals_json ?? '{}').as_of_utc); } catch { /* fall back to 24h */ }
+  const runMs = Date.now();
+  const since = prevAsOf > runMs - 48 * 3_600_000 ? prevAsOf : runMs - 24 * 3_600_000;
+  const macroRecent = (Array.isArray(ffAll) ? ffAll : [])
+    .filter(e => e.impact === 'High' && Date.parse(e.date) >= since && Date.parse(e.date) < runMs)
+    .map(e => ({
+      when_utc: new Date(e.date).toISOString().slice(0, 16).replace('T', ' '),
+      event:    e.title,
+      currency: e.country,
+      status:   'occurred — result not in data',
+    }));
+
   // Sector spike — null on almost every day, which is the intended output.
   // Any failure here degrades to null (silent) rather than blocking the brief.
   let sectorSpike = null;
@@ -375,6 +397,7 @@ export async function fetchSignals() {
     macro: {
       scheduled: macroToday,
       completed: macroCompleted,
+      recent:    macroRecent,
     },
     // Retained so rows stored before the split still render.
     macro_today:      macroToday,
