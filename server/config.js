@@ -7,7 +7,7 @@ export const config = {
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN,
   openrouterApiKey: process.env.OPENROUTER_API_KEY,
   birdeyeApiKey: process.env.BIRDEYE_API_KEY,
-  aiModel: process.env.AI_MODEL || 'deepseek/deepseek-v4-flash',
+  aiModel: process.env.AI_MODEL || 'deepseek/deepseek-v4.1-flash-1017',
   // Primary is a REASONING model. It follows the honesty rules noticeably better
   // than the non-reasoning alternatives, which is why it stays primary — but on
   // some inputs it spends the whole token budget thinking and emits nothing

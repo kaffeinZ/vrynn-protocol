@@ -434,6 +434,15 @@ async function callModel(userPrompt, maxTokens, system = SYSTEM_PROMPT, model = 
       ],
       max_tokens:  maxTokens,
       temperature: 0.2,
+      // Reasoning is explicitly ON for the primary model. Left unset, whether it
+      // reasons depends on which OpenRouter provider serves the call (2026-12-10:
+      // Relace/Cohere did, DeepInfra didn't), and under the old 1600/2400 caps the
+      // reasoning ate the whole budget → no content → "empty completion", which
+      // cost 12-09 its written read. Tested on 12-09 data with v4.1-flash: reasoning
+      // off failed all 3 attempts on banned speculation; reasoning on passed first
+      // try with every figure correct (~2.5k reasoning tokens). The budget in
+      // synthesize() is sized for that. The fallback model gets no reasoning field.
+      ...(model === config.aiModel ? { reasoning: { enabled: true } } : {}),
     }),
   });
 
@@ -441,7 +450,9 @@ async function callModel(userPrompt, maxTokens, system = SYSTEM_PROMPT, model = 
   const data   = await res.json();
   const raw    = data.choices?.[0]?.message?.content?.trim();
   const reason = data.choices?.[0]?.finish_reason;
-  if (!raw) throw new Error('empty completion');
+  if (!raw) throw new Error(reason === 'length'
+    ? `no text — token budget used up before writing (finish_reason=length, provider ${data.provider ?? '?'})`
+    : `empty completion (finish_reason=${reason ?? '?'}, provider ${data.provider ?? '?'})`);
 
   // Strip markdown fences if the model wraps the output anyway.
   const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
@@ -568,11 +579,12 @@ export async function synthesize(marketState, opts = {}) {
     `Today's market data (this is the complete set of inputs — reason only from what is listed):\n\n` +
     `${JSON.stringify(modelView(marketState), null, 2)}\n\nGenerate the ${label}.`;
 
-  // The brief is ~500 tokens of output; these caps exist only to absorb variance,
-  // not because long output is wanted. Kept modest deliberately — the previous
-  // model was a reasoning model that consumed the whole budget invisibly before
-  // emitting, which is why it was replaced rather than given a bigger budget.
-  const attempts = [1600, 2400, 2400];
+  // The brief is ~500 tokens of output, but the primary model now reasons first
+  // (see callModel) and that reasoning counts against max_tokens — ~2.5k on the
+  // 12-09 test. 6000 leaves headroom so reasoning can't consume the whole budget,
+  // which is what produced the "empty completion" failures under the old
+  // 1600/2400 caps. Cost at this size is ~$0.0013 per call.
+  const attempts = [6000, 6000, 6000];
   for (let i = 0; i < attempts.length; i++) {
     try {
       const { parsed, reason } = await callModel(userPrompt, attempts[i], system, config.aiModel);
