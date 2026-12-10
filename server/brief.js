@@ -549,6 +549,10 @@ export function modelView(state) {
   // both released and upcoming). macro.scheduled/completed are the real inputs.
   const { sector_source, funding_rates, macro_today, macro_recent_24h, ...rest } = state;
   if (funding_rates !== undefined && fundingNotable(funding_rates)) rest.funding_rates = funding_rates;
+  // CoinGecko's raw figure and the source label are kept for admin alerts and page
+  // notes, not for readers. With reasoning on (12-10) the model started writing them
+  // into every brief — "on the derived measure", "depends on which source is used".
+  if (rest.market) { const { coingecko_reported_change_24h_pct, total_market_cap_change_24h_source, ...market } = rest.market; rest.market = market; }
   // Only events still ahead of the run are "scheduled". The calendar feed never fills
   // in results, so an event earlier today (09-30: CPI at 01:30, run at 06:00) still
   // reads "scheduled" and was presented as upcoming. The prompt says no forecast
