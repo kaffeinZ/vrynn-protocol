@@ -1,40 +1,10 @@
 import cron from 'node-cron';
-import { getBriefHtml, getHomepageHtml, fillWrittenRead } from './brief.js';
+import { getBriefHtml, getHomepageHtml } from './brief.js';
 import { getDailyBrief } from './db.js';
 import { runSectorBriefs } from './sectorRun.js';
 import { notifyAdmin } from './notify.js';
 
 const todayUtc = () => new Date().toISOString().slice(0, 10);
-
-// When the 06:00 run publishes figures only (every primary attempt failed its
-// checks — the brief no longer falls back to a weaker model), retry the written
-// read from the same stored figures every 20 minutes until 10:00 UTC.
-const RETRY_EVERY_MS = 20 * 60_000;
-const RETRY_UNTIL_UTC_HOUR = 10;
-let retrying = false;
-
-async function retryWrittenRead(date) {
-  if (retrying) return;
-  retrying = true;
-  try {
-    while (todayUtc() === date && new Date().getUTCHours() < RETRY_UNTIL_UTC_HOUR) {
-      await new Promise(r => setTimeout(r, RETRY_EVERY_MS));
-      const ok = await fillWrittenRead(date)
-        .catch(err => { console.error(`[cron] written-read retry failed for ${date}:`, err.message); return false; });
-      if (ok) {
-        console.log(`[cron] written read added for ${date}`);
-        await notifyAdmin(`written read added for ${date}`, 'Filled by the retry from the stored 06:00 figures; it passed the same checks.');
-        return;
-      }
-    }
-    if (!getDailyBrief(date)?.brief_text) {
-      await notifyAdmin(`NO written read for ${date} after retries`,
-        `Every retry until ${RETRY_UNTIL_UTC_HOUR}:00 UTC failed its checks. Figures only today — see the pm2 error log for the reasons.`);
-    }
-  } finally {
-    retrying = false;
-  }
-}
 
 async function generateFor(label) {
   const date = todayUtc();
@@ -66,8 +36,9 @@ async function generateFor(label) {
         'getBriefHtml returned without persisting a row — publishing is stalled');
       console.error(`[cron] ${label}: FAILED — no brief row for ${date}`);
     } else {
+      // No written-read retry since 2026-12-14: the fallback model now writes under the
+      // same checks, so the brief is complete at 06:00 or getBriefHtml has alerted.
       console.log(`[cron] ${label}: brief + sectors + homepage ready for ${date}`);
-      if (!getDailyBrief(date).brief_text) retryWrittenRead(date);   // not awaited: runs in the background
     }
   } catch (err) {
     console.error(`[cron] ${label}: generation failed for ${date}:`, err.message);
@@ -94,9 +65,5 @@ export function startBriefCron() {
   if (!row && new Date().getUTCHours() >= 6) {
     console.log(`[cron] no brief for ${date} and past 06:00 — catching up`);
     generateFor('boot catch-up');
-  } else if (row && !row.brief_text && new Date().getUTCHours() < RETRY_UNTIL_UTC_HOUR) {
-    // A restart during the retry window must not drop the pending retry.
-    console.log(`[cron] ${date} has figures only — resuming written-read retries`);
-    retryWrittenRead(date);
   }
 }

@@ -488,8 +488,9 @@ async function callModel(userPrompt, maxTokens, system = SYSTEM_PROMPT, model = 
       // cost 12-09 its written read. Tested on 12-09 data with v4.1-flash: reasoning
       // off failed all 3 attempts on banned speculation; reasoning on passed first
       // try with every figure correct (~2.5k reasoning tokens). The budget in
-      // synthesize() is sized for that. The fallback model gets no reasoning field.
-      ...(model === config.aiModel ? { reasoning: { enabled: true } } : {}),
+      // synthesize() is sized for that. The fallback (gemini-3.8-flash since
+      // 2026-12-14) was tested with reasoning on, so it gets the same.
+      ...(model === config.aiModel || model === config.aiModelFallback ? { reasoning: { enabled: true } } : {}),
     }),
   });
 
@@ -609,10 +610,16 @@ const firstDirection = (text) => {
   if (d < 0) return 'up';
   return u < d ? 'up' : 'down';
 };
+// The direction LABEL may also say "flat" up to this size. At 0.1 the primary was
+// rejected on 14 of 15 tries for calling a −0.12% day (2026-11-18) flat — a fair
+// description, and with no fallback left it would have cost a live brief its text.
+// The prose itself is still policed from the 0.1 dead band.
+const FLAT_LABEL_BAND = 0.25;
 export function checkDirection(parsed, changePct) {
   if (changePct == null || Math.abs(changePct) < DIRECTION_DEAD_BAND) return;
   const want = changePct > 0 ? 'up' : 'down';
-  if (parsed.direction && parsed.direction !== want && parsed.direction !== 'mixed')
+  const flatOk = parsed.direction === 'flat' && Math.abs(changePct) < FLAT_LABEL_BAND;
+  if (parsed.direction && parsed.direction !== want && parsed.direction !== 'mixed' && !flatOk)
     throw new Error(`direction "${parsed.direction}" but market moved ${changePct}%`);
   // Headline: only the word attached to "market" — "Market down, BTC up" is legitimate.
   const hm = String(parsed.headline ?? '').toLowerCase().match(/market(?: cap)?\s+(?:\w+\s+)?(up|down|rose|fell|rises|falls|gains|slips|drops|climbs|edges up|drifts lower)/);
@@ -639,44 +646,34 @@ export async function synthesize(marketState, opts = {}) {
   // 12-09 test. 6000 leaves headroom so reasoning can't consume the whole budget,
   // which is what produced the "empty completion" failures under the old
   // 1600/2400 caps. Cost at this size is ~$0.0013 per call.
-  const attempts = [6000, 6000, 6000];
-  for (let i = 0; i < attempts.length; i++) {
+  // Primary 3 tries, then the fallback 2, every draft through the same checks.
+  // A rejected draft's reason is handed to the next try, so the model fixes that
+  // one thing instead of starting blind (11-18 repeated one mistake 14 times).
+  // The brief always publishes at 06:00: if all five fail, figures only + alert.
+  const plan = [config.aiModel, config.aiModel, config.aiModel, config.aiModelFallback, config.aiModelFallback];
+  let feedback = '';
+  for (let i = 0; i < plan.length; i++) {
+    const model = plan[i];
     try {
-      const { parsed, reason } = await callModel(userPrompt, attempts[i], system, config.aiModel);
+      const { parsed, reason } = await callModel(userPrompt + feedback, 6000, system, model);
       if (reason === 'length') throw new Error('completion truncated (finish_reason=length)');
       if (opts.mode !== 'sector') {
         checkDirection(parsed, mcChangeOf(marketState));
         factCheck(parsed, modelView(marketState));
       }
+      if (model !== config.aiModel) console.error(`[brief] ${label} written by fallback model ${model} (try ${i + 1}/${plan.length})`);
       return parsed;
     } catch (err) {
-      const last = i === attempts.length - 1;
-      console.error(`[brief] ${label} synthesis attempt ${i + 1}/${attempts.length} failed:`, err.message);
-      // The daily brief never uses the fallback model (2026-12-14): it wrote most of
-      // the factual errors found in the archive. Returning null publishes figures
-      // only, and the cron retries the primary later (fillWrittenRead). Sector reads
-      // still fall back below.
-      if (last && opts.mode !== 'sector') {
-        console.error('[brief] giving up for now — page renders figures only; cron will retry');
-        return null;
-      }
-      if (last) {
-        // Last resort: a different provider. The primary's failure mode is an
-        // empty completion, which no amount of retrying the same model fixes.
-        try {
-          const { parsed } = await callModel(userPrompt, 2000, system, config.aiModelFallback);
-          if (opts.mode !== 'sector') checkDirection(parsed, mcChangeOf(marketState));
-          console.error(`[brief] recovered via fallback model ${config.aiModelFallback}`);
-          return parsed;
-        } catch (fbErr) {
-          console.error('[brief] fallback model also failed:', fbErr.message);
-        }
-        // Caller renders a data-only brief rather than publishing nothing.
-        console.error('[brief] giving up — page will render tiles without prose');
-        return null;
+      console.error(`[brief] ${label} synthesis attempt ${i + 1}/${plan.length} (${model}) failed:`, err.message);
+      // Transport errors (rate limits, outages) say nothing about the draft.
+      if (!/^OpenRouter \d/.test(err.message)) {
+        feedback = `\n\nA previous draft of this ${label} was rejected by an automated check: ` +
+          `${err.message}. Write it again from the same data, fix exactly that, and keep every other ` +
+          `statement supported by the data above.`;
       }
     }
   }
+  console.error(`[brief] giving up — every attempt failed; page will render figures without a written read`);
   return null;
 }
 
@@ -1377,9 +1374,19 @@ export function renderBrief(signals, synthesis, recentBriefs = [], opts = {}) {
 // ── renderArchive ────────────────────────────────────────────────────────────
 
 export function renderArchive(briefs) {
-  const rewritten = briefs.filter(b => getRewrite(b.date)).map(b => b.date).sort();
+  const OCT_FIXES = ['market', 'funding', 'speculation', 'macro'];
+  const DEC_FIXES = ['coingecko', 'news', 'dominance', 'liquidations'];
+  const withFix   = (tags) => briefs.filter(b => getRewrite(b.date)?.fixes.some(f => tags.includes(f))).map(b => b.date).sort();
+  const rewritten = withFix(OCT_FIXES);
+  const checked   = withFix(DEC_FIXES);
   const banners   = briefs.filter(b => !getRewrite(b.date) && getMcCorrection(b.date)).length;
-  const correctionNote = rewritten.length
+  const checkedNote = checked.length
+    ? `<p class="sub"><strong>Correction (14 December 2026).</strong> ${checked.length} briefs, ` +
+      `${esc(prettyDay(checked[0]))} to ${esc(prettyDay(checked.at(-1)))}, were regenerated after a check ` +
+      `against their own data found statements it did not support — most often "no notable news" on a day ` +
+      `with headlines. Each page says what changed on it.</p>`
+    : '';
+  const correctionNote = checkedNote + (rewritten.length
     ? `<p class="sub"><strong>Correction (${CORRECTED_ON}).</strong> ${rewritten.length} briefs, ` +
       `${esc(prettyDay(rewritten[0]))} to ${esc(prettyDay(rewritten.at(-1)))}, were regenerated after ` +
       `errors were found in what they were given: a wrong total market-cap change from one feed (from 21 ` +
@@ -1390,7 +1397,7 @@ export function renderArchive(briefs) {
     ? `<p class="sub"><strong>Correction (${CORRECTED_ON}).</strong> The total market-cap change on ` +
       `${banners} briefs came from a data feed later found to be wrong; each carries a note with the ` +
       `figure derived from our own stored snapshots.</p>`
-    : '';
+    : '');
   const explainedLabels = {
     'well-explained':   'Drivers identified',
     'partly-explained': 'Partly explained',
@@ -1578,11 +1585,22 @@ export function withMcCorrection(html, date, kind = 'brief') {
     if (rewrite.fixes.includes('market') && mc) what.push(`a wrong total market-cap change (${fmtPct(mc.published)})`);
     if (rewrite.fixes.includes('funding')) what.push('an overstated funding rate');
     if (rewrite.fixes.includes('speculation')) what.push('speculative wording about market positioning');
+    // 2026-12-14 batch: claims the page's own data did not support (factcheck.js).
+    const checked = [];
+    if (rewrite.fixes.includes('coingecko'))    checked.push('a second total market-cap change from a data feed we no longer use');
+    if (rewrite.fixes.includes('news'))         checked.push('a statement that there was no notable news, although that day\'s data had headlines');
+    if (rewrite.fixes.includes('dominance'))    checked.push('a BTC dominance change written in % rather than percentage points');
+    if (rewrite.fixes.includes('liquidations')) checked.push('a description of liquidations, although liquidation data was unavailable');
     const when = new Date(rewrite.at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-    const list = what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what.at(-1)}` : what[0];
+    const join = (xs) => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0];
+    const list = join([...what, ...checked]);
+    // Briefs rewritten in both October and December had the two kinds in different versions.
+    const late = rewrite.fixes.includes('late');
+    const subject = late ? 'The version added later contained'
+      : what.length && checked.length ? 'Earlier versions of this brief contained' : 'The original version of this brief contained';
+    const lead = late ? 'No written read was published with this brief at 06:00. ' : '';
     const body = list
-      ? `The original version of this brief used ${list}; it was regenerated from the same day's data ` +
-        `with the figures corrected and stricter checks on its inputs.`
+      ? `${lead}${subject} ${list}; it was regenerated from the same day's data with those errors corrected.`
       : `Regenerated from the same day's data with stricter checks on which scheduled events it was ` +
         `given; no figures on this page changed.`;
     const note = `<p class="col" role="note" style="margin:16px 0 4px;font-size:13px;line-height:1.5;` +
@@ -1712,8 +1730,8 @@ export async function getBriefHtml(date, { force = false } = {}) {
 
   if (!synthesis) {
     await notifyAdmin(`brief published WITHOUT a written read for ${today}`,
-      'Every primary attempt failed its checks (see pm2 error log). Figures are live; ' +
-      'the cron retries the written read every 20 minutes until 10:00 UTC.');
+      'All 5 attempts (3 primary, 2 fallback) failed their checks — reasons in the pm2 error log. ' +
+      'Figures are live; there is no automatic retry. fillWrittenRead(date) adds the read by hand.');
   }
 
   return html;

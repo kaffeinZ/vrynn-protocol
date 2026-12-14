@@ -14,12 +14,17 @@ export const config = {
   // (verified: 8000 tokens consumed, 0 emitted; `reasoning:{exclude:true}` and
   // `effort:'low'` are both ignored by the provider, so more budget cannot fix it).
   //
-  // The fallback therefore MUST be non-reasoning, or it fails the same way —
-  // qwen3.7-flash does. mistral-small-24b was verified against the exact input
-  // that starves the primary: 0 reasoning tokens, valid JSON. It leaks causal
-  // language more often, which is why it is the fallback and not the primary;
-  // the honesty guard in brief.js catches those leaks either way.
-  aiModelFallback: process.env.AI_MODEL_FALLBACK || 'mistralai/mistral-small-24b-instruct-2501',
+  // (That starvation was fixed 2026-12-10 with a 6000-token budget; since then the
+  // primary fails only when a draft breaks a rule.)
+  //
+  // Fallback chosen 2026-12-14 by test, not by assumption: 17 hard archive days run
+  // through the live checks (banned words, direction, factcheck.js), 3 tries each.
+  // gemini-3.8-flash 17/17 (16 first try, fullest text); gpt-5.6-luna 17/17 but
+  // shorter and once returned broken JSON; the previous fallback mistral-small-24b
+  // 10/17 — wrote "market up" on 3 down days, used "due to", and was rate-limited
+  // upstream for most of the run. A different vendor from the primary on purpose.
+  // Called with reasoning on and the same budget, as tested.
+  aiModelFallback: process.env.AI_MODEL_FALLBACK || 'google/gemini-3.8-flash',
   dbPath: process.env.DB_PATH || './vrynn.db',
   alertCooldownMs: 30 * 60 * 1000,   // 30 min between same-wallet alerts
   healthFactorWarning: 1.5,
