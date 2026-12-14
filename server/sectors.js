@@ -27,16 +27,30 @@ export const SECTORS = [
   { slug: 'l2',          cgId: 'layer-2',                    label: 'Layer 2' },
   { slug: 'rwa',         cgId: 'real-world-assets-rwa',      label: 'RWA' },
   { slug: 'depin',       cgId: 'depin',                      label: 'DePIN' },
-  { slug: 'memes',       cgId: 'meme-token',                 label: 'Memecoins' },
+  { slug: 'memes',       cgId: 'meme-token',                 label: 'Meme' },
   { slug: 'defi',        cgId: 'decentralized-finance-defi', label: 'DeFi' },
   { slug: 'gaming',      cgId: 'gaming',                     label: 'Gaming' },
   { slug: 'privacy',     cgId: 'privacy-coins',              label: 'Privacy' },
   { slug: 'stablecoins', cgId: 'stablecoins',                label: 'Stablecoins', flowsRead: true },
-  { slug: 'exchange',    cgId: 'exchange-based-tokens',      label: 'Exchange tokens' },
-  { slug: 'base',        cgId: 'base-native',                label: 'Base ecosystem' },
+  { slug: 'exchange',    cgId: 'exchange-based-tokens',      label: 'Exchange' },
+  // Added 2026-12-14 in place of Base. CoinGecko publishes no total or 24h change for
+  // hyperliquid-ecosystem / hyperevm-ecosystem (nor bitcoin-, solana-, ethereum-
+  // ecosystem); 'decentralized-perpetuals' has both, passed the top-3 guard, and is
+  // ~80% HYPE — the Hyperliquid read in practice. Label sits in "Why are Perp DEX
+  // tokens … today?", hence singular.
+  { slug: 'perp-dex',    cgId: 'decentralized-perpetuals',   label: 'Perp DEX' },
 ];
 
-export const sectorBySlug = (slug) => SECTORS.find(s => s.slug === slug) ?? null;
+// No longer generated, but their archived pages stay served at the same URLs.
+//   base — base-native's top 3 were USDC, USDS and LINK: the page measured
+//          stablecoins, not Base (12-14: "flat, outperformed by 3.2 points" on a
+//          −3.14% day). Retired 2026-12-14.
+export const RETIRED_SECTORS = [
+  { slug: 'base',        cgId: 'base-native',                label: 'Base ecosystem', retired: '2026-12-14' },
+];
+
+export const sectorBySlug = (slug) =>
+  SECTORS.find(s => s.slug === slug) ?? RETIRED_SECTORS.find(s => s.slug === slug) ?? null;
 
 /** All categories in one call. */
 export async function fetchCategories() {
