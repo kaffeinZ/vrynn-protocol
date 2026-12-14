@@ -152,6 +152,10 @@ export function factCheck(parsed, view) {
     problems.push(`says no releases, but ${completed.length} completed`);
   }
 
+  // 5. Input field names leaking into the prose ("macro.recent is empty", "liquidations_24h").
+  const fields = text.match(/\b(?:macro|market|sector|sentiment)\.[a-z_]+\b|\b[a-z]+(?:_[a-z0-9]+)+\b/g);
+  if (fields) problems.push(`names input fields in the text (${[...new Set(fields)].join(', ')})`);
+
   if (problems.length) throw new Error(`fact check: ${problems.join('; ')}`);
 }
 

@@ -458,6 +458,8 @@ Your headline and brief are checked in code after you reply. If either contains 
 
 A second check compares the text with the data: every number and time must appear in the input, and the read is rejected if it says there was no news when headlines are present, describes liquidations when liquidation data is null, or says no macro events took place when macro.recent or macro.completed is non-empty.
 
+Write for readers, not for the data: never put a field name from the input in the text (macro.recent, macro.completed, liquidations_24h, read_as_flows and the like). Say it in words — "no tracked US data release completed", "liquidation data is unavailable". A field name in the text is rejected.
+
 - Causal: ${BANNED_CAUSAL.join(', ')}
 - Verdict / advice: ${BANNED_VERDICT.join(', ')}
 - Speculation about market mechanics: ${BANNED_SPECULATION.join(', ')}
@@ -1578,6 +1580,31 @@ const insertAboveHeading = (html, block, kind, date) => {
   if (out === html) console.warn(`[correction] no anchor found on ${kind} page for ${date}`);
   return out;
 };
+
+/** Sector pages: a rewritten page names what was wrong on it; any other page keeps
+ *  the whole-market banner logic. A rewritten page needs no banner — its whole-market
+ *  figure was replaced with ours when it was regenerated (fix 'market'). */
+export function withSectorNotes(html, row) {
+  if (!html || !row?.rewritten_at) return withMcCorrection(html, row?.date, 'sector');
+  const fixes = String(row.rewrite_fixes ?? '').split(',').filter(Boolean);
+  const LABELS = {
+    number:       'a figure that did not match its data',
+    sign:         "the sector's move written in the wrong direction",
+    past:         'events that had already happened listed as still to come',
+    forecast:     'forecast figures for scheduled releases',
+    liquidations: 'a description of liquidations, although liquidation data was unavailable',
+    market:       'a whole-market change from a data feed later found to be wrong',
+    fields:       'internal data labels in place of plain words',
+  };
+  const what = fixes.map(f => LABELS[f]).filter(Boolean);
+  if (!what.length) return html;
+  const list = what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what.at(-1)}` : what[0];
+  const when = new Date(row.rewritten_at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const note = `<p class="col" role="note" style="margin:16px 0 4px;font-size:13px;line-height:1.5;` +
+    `color:var(--muted,#5b6070)"><strong>Rewritten ${esc(when)}.</strong> The original version of this page ` +
+    `contained ${list}; it was regenerated from the same day's data with those errors corrected.</p>`;
+  return insertAboveHeading(html, note, 'sector', row.date);
+}
 
 /** Add the right correction notice for this page, if it needs one. */
 export function withMcCorrection(html, date, kind = 'brief') {

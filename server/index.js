@@ -8,7 +8,7 @@ import routes from './api/routes.js';
 import { bot } from './alerts.js';
 import { startMonitor } from './monitor.js';
 import rateLimit from 'express-rate-limit';
-import { getBriefHtml, getHomepageHtml, renderArchive, withMcCorrection } from './brief.js';
+import { getBriefHtml, getHomepageHtml, renderArchive, withMcCorrection, withSectorNotes } from './brief.js';
 import { startBriefCron } from './cron.js';
 import { getAllBriefs, getSitemapEntries, getDailyBrief, getLatestSectorBrief, getSectorBrief,
          getSectorDates, getSectorSitemapEntries, addSubscriber, unsubscribeByToken } from './db.js';
@@ -339,7 +339,7 @@ app.get('/sector/:slug', (req, res) => {
   if (!sector) return res.status(404).type('text/plain').send('Unknown sector.');
   const row = getLatestSectorBrief(sector.slug);
   if (!row?.html) return res.status(503).type('text/plain').send('No read published for this sector yet.');
-  res.type('html').send(withMcCorrection(row.html, row.date, 'sector'));
+  res.type('html').send(withSectorNotes(row.html, row));
 });
 
 app.get('/sector/:slug/:date', (req, res) => {
@@ -354,9 +354,9 @@ app.get('/sector/:slug/:date', (req, res) => {
   // self-canonical and the two do not compete for the same query.
   try {
     const synthesis = row.synthesis_json ? JSON.parse(row.synthesis_json) : null;
-    res.type('html').send(withMcCorrection(renderSectorPage(sector, JSON.parse(row.aggregate_json), synthesis, {
+    res.type('html').send(withSectorNotes(renderSectorPage(sector, JSON.parse(row.aggregate_json), synthesis, {
       dates: getSectorDates(sector.slug, 6), isLatest: false,
-    }), row.date, 'sector'));
+    }), row));
   } catch (err) {
     console.error('[sector] dated render failed:', err.message);
     res.status(503).type('text/plain').send('Sector read temporarily unavailable.');

@@ -133,6 +133,11 @@ for (const col of ['original_headline TEXT', 'original_brief_text TEXT', 'origin
                    'rewritten_at INTEGER', 'rewrite_fixes TEXT']) {
   try { db.prepare(`ALTER TABLE daily_briefs ADD COLUMN ${col}`).run(); } catch {}
 }
+// Rewrite of 2026-12-14: sector pages that failed the fact check, originals kept verbatim.
+for (const col of ['original_aggregate_json TEXT', 'original_synthesis_json TEXT', 'original_html TEXT',
+                   'rewritten_at INTEGER', 'rewrite_fixes TEXT']) {
+  try { db.prepare(`ALTER TABLE sector_briefs ADD COLUMN ${col}`).run(); } catch {}
+}
 
 // ── users ──────────────────────────────────────────────────────────────────
 export function upsertUser(telegramId) {
