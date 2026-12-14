@@ -4,7 +4,7 @@ import { fetchMacroCompleted } from './macro.js';
 import { notifyAdmin } from './notify.js';
 import { SECTORS, fetchCategories, detectSectorSpike } from './sectors.js';
 import { cachedFetch } from './httpCache.js';
-import { factCheck } from './factcheck.js';
+import { factCheck, checkSectorSigns } from './factcheck.js';
 import { rmSync } from 'node:fs';
 import { resolve as resolvePath, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -657,7 +657,13 @@ export async function synthesize(marketState, opts = {}) {
     try {
       const { parsed, reason } = await callModel(userPrompt + feedback, 6000, system, model);
       if (reason === 'length') throw new Error('completion truncated (finish_reason=length)');
-      if (opts.mode !== 'sector') {
+      if (opts.mode === 'sector') {
+        // Sector pages (since 2026-12-14): same fact check, and every stated sector or
+        // market move must carry the right sign (checkDirection reads the whole
+        // headline, which fails on pages that name both moves).
+        checkSectorSigns(parsed, modelView(marketState));
+        factCheck(parsed, modelView(marketState));
+      } else {
         checkDirection(parsed, mcChangeOf(marketState));
         factCheck(parsed, modelView(marketState));
       }
