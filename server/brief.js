@@ -1597,6 +1597,7 @@ export function withSectorNotes(html, row) {
     liquidations: 'a description of liquidations, although liquidation data was unavailable',
     market:       'a whole-market change from a data feed later found to be wrong',
     fields:       'internal data labels in place of plain words',
+    news:         'a statement that there was no news on a day with headlines',
   };
   const what = fixes.map(f => LABELS[f]).filter(Boolean);
   if (!what.length) return html;
