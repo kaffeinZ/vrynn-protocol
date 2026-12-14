@@ -452,6 +452,16 @@ export function saveDailyBrief({ date, signals, briefText, html, drivers, explai
          drivers ? JSON.stringify(drivers) : null, explained ?? null, headline ?? null);
 }
 
+/** Add the written read to a brief that was published with figures only. An UPDATE,
+ *  not saveDailyBrief's INSERT OR REPLACE, so created_at (the sitemap's lastmod)
+ *  and the stored signals are untouched; only fills a row that has no read yet. */
+export function saveWrittenRead({ date, briefText, html, drivers, explained, headline }) {
+  return db.prepare(`
+    UPDATE daily_briefs SET brief_text = ?, html = ?, drivers_json = ?, explained = ?, headline = ?
+    WHERE date = ? AND brief_text IS NULL
+  `).run(briefText, html, drivers ? JSON.stringify(drivers) : null, explained ?? null, headline ?? null, date).changes;
+}
+
 /** The most recent brief strictly before `date` — served while today's is unpublished. */
 export function getPreviousBrief(date) {
   return db.prepare(`SELECT * FROM daily_briefs WHERE date < ? ORDER BY date DESC LIMIT 1`).get(date) ?? null;

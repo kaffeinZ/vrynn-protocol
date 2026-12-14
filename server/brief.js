@@ -1,9 +1,15 @@
 import { config } from './config.js';
-import { saveDailyBrief, getDailyBrief, getPreviousBrief, getAllBriefs, getRecentBriefs, getHonestyStats, getSparkSeries, getSectorMovesForDate } from './db.js';
+import { saveDailyBrief, saveWrittenRead, getDailyBrief, getPreviousBrief, getAllBriefs, getRecentBriefs, getHonestyStats, getSparkSeries, getSectorMovesForDate } from './db.js';
 import { fetchMacroCompleted } from './macro.js';
 import { notifyAdmin } from './notify.js';
 import { SECTORS, fetchCategories, detectSectorSpike } from './sectors.js';
 import { cachedFetch } from './httpCache.js';
+import { factCheck } from './factcheck.js';
+import { rmSync } from 'node:fs';
+import { resolve as resolvePath, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const OG_CACHE_DIR = resolvePath(dirname(fileURLToPath(import.meta.url)), '../og-cache');   // same dir og.js uses
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const CG           = 'https://api.coingecko.com/api/v3';
@@ -100,36 +106,36 @@ Field rules:
 ## Worked examples
 
 Example A — a day with a plausible macro coincidence.
-Input (abridged): market cap −2.4%, BTC −2.1%, SOL −3.1%; US CPI released 13:30 at 3.4% vs 3.1% forecast; 24h liquidations $90M, 82% longs; Fear & Greed 41 (Fear).
+Input (abridged): market cap −2.4%, BTC −2.1%, SOL −3.1%; macro.completed: US CPI YoY actual 3.4%, previous 3.3%, released 13:30; 24h liquidations $90M, 82% longs; Fear & Greed 41 (Fear).
 
 {
-  "headline": "Market down 2.4% alongside a hotter-than-expected US inflation print.",
+  "headline": "Market down 2.4% alongside a higher US inflation print.",
   "direction": "down",
-  "brief": "Total crypto market cap fell 2.4% over the past 24 hours, with BTC down 2.1% and SOL down 3.1%. The decline coincided with a US CPI reading of 3.4% year-on-year, above the 3.1% consensus, released at 13:30 UTC. Alongside the move, $90M in positions were liquidated, roughly 82% of them longs, consistent with leveraged positioning being unwound as prices fell. Sentiment sits at 41 on the Fear & Greed index — Fear. No further high-importance macro events are scheduled today.",
+  "brief": "Total crypto market cap fell 2.4% over the past 24 hours, with BTC down 2.1% and SOL down 3.1%. The decline coincided with a US CPI reading of 3.4% year-on-year, up from 3.3% prior, released at 13:30 UTC. Alongside the move, $90M in positions were liquidated, roughly 82% of them longs. Sentiment sits at 41 on the Fear & Greed index — Fear. No further high-importance macro events are scheduled today.",
   "drivers": [
     { "claim": "Market cap fell 2.4% over 24h", "type": "fact" },
-    { "claim": "US CPI printed 3.4% vs 3.1% expected, near in time to the decline", "type": "coincidence" },
+    { "claim": "US CPI printed 3.4%, up from 3.3% prior, near in time to the decline", "type": "coincidence" },
     { "claim": "$90M liquidated, ~82% longs", "type": "fact" }
   ],
   "explained": "partly-explained"
 }
 
-Note it says "coincided with" and "consistent with", never "because of", and grades itself partly-explained rather than claiming CPI caused the drop.
+Note it says "coincided with", never "because of"; compares the release with its previous reading, because no forecast is given; states the liquidation figures without guessing what traders were doing; and grades itself partly-explained rather than claiming CPI caused the drop.
 
 Example B — a quiet day with no catalyst. This is the behaviour that matters most.
-Input (abridged): market cap −0.8%, BTC −0.6%, SOL −0.9%; Saturday; macro.scheduled empty; no notable news; 24h liquidations $12M; Fear & Greed 52 (Neutral).
+Input (abridged): market cap −0.8%, BTC −0.6%, SOL −0.9%, BTC dominance +0.21 percentage points to 54.3%; Saturday; macro.scheduled, macro.recent and macro.completed all empty; news: 6 headlines in today's session (an exchange listing, a protocol upgrade, a court filing), none about a market-wide event; liquidations_24h null; Fear & Greed 52 (Neutral).
 
 {
   "headline": "Market drifts 0.8% lower on a quiet weekend with no clear catalyst.",
   "direction": "down",
-  "brief": "Total market cap slipped 0.8% over the past 24 hours, a modest move with no clear driver in the data. There were no scheduled macro releases, no major news, and liquidations were light at $12M — none of the usual triggers for a directional move are present. This has the shape of low-liquidity weekend drift rather than a response to any specific event. Sentiment is neutral at 52. The next notable macro data is not until the coming week; today offers little to read into.",
+  "brief": "Total market cap slipped 0.8% over the past 24 hours, with BTC down 0.6% and SOL down 0.9%; BTC dominance rose 0.21 percentage points to 54.3%. Today's headlines, among them an exchange listing and a protocol upgrade, do not line up with a market-wide move, no macro events took place, and liquidation data is unavailable. With no clear catalyst in the data, this looks like low-liquidity weekend drift. Sentiment is neutral at 52. No macro events are scheduled for the rest of the day.",
   "drivers": [
-    { "claim": "Market cap down 0.8% with no corresponding macro, news, or liquidation event in the data", "type": "unknown" }
+    { "claim": "Market cap down 0.8% with no corresponding macro event or market-wide headline in the data; liquidation data unavailable", "type": "unknown" }
   ],
   "explained": "unexplained"
 }
 
-It refuses to invent a story, tags the move unknown, and grades itself unexplained. Restraint on a nothing day is the standard, not a failure.`;
+It refuses to invent a story, tags the move unknown, and grades itself unexplained. Restraint on a nothing day is the standard, not a failure. Note what it does NOT say: there WERE headlines, so it never says "no news" — it says they do not line up with the move; liquidation data was missing, so it says "unavailable", never "no liquidations" or "light"; and a dominance change is in percentage points, never "%".`;
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -440,6 +446,24 @@ const BANNED_CONSENSUS = [
   'beat expectations', 'missed expectations', 'above expectations', 'below expectations',
 ];
 
+// The same lists, shown to the model. Until 2026-12-14 the speculation and consensus
+// lists were enforced in code only, so the model learned of them by rejection — on
+// 12-14 all three primary attempts used "points to" and the fallback wrote the brief.
+// Built from the arrays above so the prompt and the check cannot drift apart.
+const BANNED_WORDS_PROMPT = `
+
+## Words the checker rejects
+
+Your headline and brief are checked in code after you reply. If either contains any of the strings below — anywhere, as plain text, case-insensitive, including inside a longer word ("reflects", "reflected") — the whole draft is rejected and discarded. This holds even for honest or negated uses: "nothing points to a cause" is rejected just like "points to positioning". Choose different wording. One exception: a measurement such as "rose 0.49 percentage points to 55.0%" is allowed.
+
+A second check compares the text with the data: every number and time must appear in the input, and the read is rejected if it says there was no news when headlines are present, describes liquidations when liquidation data is null, or says no macro events took place when macro.recent or macro.completed is non-empty.
+
+- Causal: ${BANNED_CAUSAL.join(', ')}
+- Verdict / advice: ${BANNED_VERDICT.join(', ')}
+- Speculation about market mechanics: ${BANNED_SPECULATION.join(', ')}
+- Invented consensus: ${BANNED_CONSENSUS.join(', ')}
+`;
+
 async function callModel(userPrompt, maxTokens, system = SYSTEM_PROMPT, model = config.aiModel) {
   const res = await fetch(OPENROUTER_URL, {
     method: 'POST',
@@ -494,7 +518,11 @@ async function callModel(userPrompt, maxTokens, system = SYSTEM_PROMPT, model = 
   // retries — and if every attempt leaks, synthesize returns null and the page
   // renders data without prose. Publishing no read is strictly better than
   // publishing a causal claim the data does not support.
-  const prose = `${parsed.headline} ${parsed.brief}`.toLowerCase();
+  // A number followed by "points to" is a measurement ("rose 0.49 percentage points
+  // to 55.0%"), not the speculative "points to positioning" the ban exists for. On
+  // 12-14 that factual sentence failed all three primary attempts.
+  const prose = `${parsed.headline} ${parsed.brief}`.toLowerCase()
+    .replace(/\d\s*(?:(?:percentage|basis)\s+)?points?\s+to\b/g, ' ');
   const causal = BANNED_CAUSAL.filter(p => prose.includes(p));
   if (causal.length) throw new Error(`banned causal phrase(s): ${causal.join(', ')}`);
   const verdict = BANNED_VERDICT.filter(p => prose.includes(p));
@@ -599,7 +627,7 @@ export function checkDirection(parsed, changePct) {
 const mcChangeOf = (st) => st?.market?.total_market_cap_change_24h_pct ?? null;
 
 export async function synthesize(marketState, opts = {}) {
-  const system = opts.mode === 'sector' ? SYSTEM_PROMPT + SECTOR_PROMPT : SYSTEM_PROMPT;
+  const system = (opts.mode === 'sector' ? SYSTEM_PROMPT + SECTOR_PROMPT : SYSTEM_PROMPT) + BANNED_WORDS_PROMPT;
   const label  = opts.mode === 'sector' ? 'sector read' : 'brief';
 
   const userPrompt =
@@ -616,11 +644,22 @@ export async function synthesize(marketState, opts = {}) {
     try {
       const { parsed, reason } = await callModel(userPrompt, attempts[i], system, config.aiModel);
       if (reason === 'length') throw new Error('completion truncated (finish_reason=length)');
-      if (opts.mode !== 'sector') checkDirection(parsed, mcChangeOf(marketState));
+      if (opts.mode !== 'sector') {
+        checkDirection(parsed, mcChangeOf(marketState));
+        factCheck(parsed, modelView(marketState));
+      }
       return parsed;
     } catch (err) {
       const last = i === attempts.length - 1;
       console.error(`[brief] ${label} synthesis attempt ${i + 1}/${attempts.length} failed:`, err.message);
+      // The daily brief never uses the fallback model (2026-12-14): it wrote most of
+      // the factual errors found in the archive. Returning null publishes figures
+      // only, and the cron retries the primary later (fillWrittenRead). Sector reads
+      // still fall back below.
+      if (last && opts.mode !== 'sector') {
+        console.error('[brief] giving up for now — page renders figures only; cron will retry');
+        return null;
+      }
       if (last) {
         // Last resort: a different provider. The primary's failure mode is an
         // empty completion, which no amount of retrying the same model fixes.
@@ -1673,11 +1712,31 @@ export async function getBriefHtml(date, { force = false } = {}) {
 
   if (!synthesis) {
     await notifyAdmin(`brief published WITHOUT a written read for ${today}`,
-      'synthesis returned null after every retry and the fallback model. ' +
-      'Tiles are live; the prose is missing. Re-run once the provider recovers.');
+      'Every primary attempt failed its checks (see pm2 error log). Figures are live; ' +
+      'the cron retries the written read every 20 minutes until 10:00 UTC.');
   }
 
   return html;
+}
+
+/** Fill the written read on a brief published with figures only, from the SAME stored
+ *  signals — no new fetch, so the read can't disagree with the tiles. Same checks as
+ *  the 06:00 run. Returns true once the row has a read. */
+export async function fillWrittenRead(date) {
+  const row = getDailyBrief(date);
+  if (!row) return false;
+  if (row.brief_text) return true;
+  const signals   = JSON.parse(row.signals_json);
+  const synthesis = await synthesize(signals);
+  if (!synthesis) return false;
+  const html = renderBrief(signals, synthesis, getRecentBriefs(date, 5),
+    { spark: getSparkSeries(date), sectorMoves: getSectorMovesForDate(date) });
+  if (!saveWrittenRead({ date, briefText: synthesis.brief, html, drivers: synthesis.drivers,
+                         explained: synthesis.explained, headline: synthesis.headline })) return false;
+  cacheForDate(date, { page: html, home: null });
+  // A share card requested while the read was missing was cached without a headline.
+  for (const ext of ['png', 'svg']) rmSync(resolvePath(OG_CACHE_DIR, `${date}.${ext}`), { force: true });
+  return true;
 }
 
 /** Homepage: today's brief with the landing block above it. Re-rendered from
