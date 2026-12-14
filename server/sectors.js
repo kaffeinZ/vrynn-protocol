@@ -61,12 +61,19 @@ export async function fetchCategories() {
   return json;
 }
 
+// Display names of constituents, kept from the same call that checks their caps.
+// The model used to get only CoinGecko ids and copied them into the prose
+// ("aster-2", "usd-coin"); with this it gets "Aster (ASTER)". 2026-12-14.
+const coinNames = new Map();
+const coinName = (id) => coinNames.get(id) ?? id;
+
 /** Market caps for a set of coin ids — used to sanity-check sector aggregates. */
 async function fetchCoinCaps(ids) {
   if (!ids.length) return {};
   const res = await cachedFetch(`${CG}/coins/markets?vs_currency=usd&ids=${ids.join(',')}&per_page=250`);
   if (!res.ok) return {};
   const rows = await res.json();
+  for (const c of rows ?? []) if (c?.id && c.name) coinNames.set(c.id, c.symbol ? `${c.name} (${c.symbol.toUpperCase()})` : c.name);
   return Object.fromEntries((rows ?? []).map(c => [c.id, c.market_cap ?? 0]));
 }
 
@@ -121,7 +128,7 @@ export function buildSectorState(sector, cat, marketState) {
       market_cap_usd:        cat.market_cap,
       market_cap_change_24h: +Number(cat.market_cap_change_24h).toFixed(2),
       volume_24h_usd:        cat.volume_24h ?? null,
-      top_coins:             cat.top_3_coins_id ?? [],
+      top_coins:             (cat.top_3_coins_id ?? []).map(coinName),
       // Stablecoin caps barely move by design; the signal is supply direction.
       read_as_flows:         sector.flowsRead === true,
     },
