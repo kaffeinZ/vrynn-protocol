@@ -140,6 +140,12 @@ export function buildSectorState(sector, cat, marketState) {
     // completed prints, under the same completed-vs-scheduled discipline.
     macro: marketState.macro ?? { scheduled: [], completed: [] },
     sentiment: marketState.sentiment ?? null,
+    // The day's crypto headlines, the same list the brief gets (added 2026-12-14).
+    // Without them the model still wrote "no news" on 117 of 363 sector pages in
+    // 30 days — a claim nothing could check. With them it can say whether any
+    // headline concerns the sector, and factcheck.js rejects "no news" as it does
+    // for the brief.
+    news: Array.isArray(marketState.news) ? marketState.news : [],
   };
 }
 

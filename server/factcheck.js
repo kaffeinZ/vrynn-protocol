@@ -176,11 +176,13 @@ export function checkSectorSigns(parsed, view) {
     { name: view?.sector?.label ?? 'sector', v: view?.sector?.market_cap_change_24h },
     { name: 'total market', v: view?.market?.total_market_cap_change_24h_pct },
   ].filter(m => typeof m.v === 'number' && Math.abs(m.v) >= 0.1);
+  const headlineVals = (Array.isArray(view?.news) ? view.news : []).flatMap(h => numbersIn(h?.title ?? '').map(x => x.value));
   const problems = [];
   for (const n of numbersIn(text)) {
     if (!/^\s?%/.test(text.slice(n.end, n.end + 2))) continue;
     const hits = moves.filter(m => supported(n, [m.v]));
     if (hits.length !== 1) continue;                       // not a move figure, or ambiguous
+    if (supported(n, headlineVals)) continue;             // quoting a headline ("nearly 3% gain"), not the move
     // A word right after the figure describes it ("a 2.45% decline", "0.3% lower").
     const after = text.slice(n.end + 1, n.end + 14).toLowerCase().match(/^\s*(?:\w+\s+)?(\w+(?:\s(?:up|lower))?)/)?.[1] ?? '';
     const aUp = new RegExp(UP_RE.source).test(after), aDown = new RegExp(DOWN_RE.source).test(after);

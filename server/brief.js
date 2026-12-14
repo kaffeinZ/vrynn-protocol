@@ -554,6 +554,8 @@ Most days a sector simply tracks the broad market with no sector-specific cataly
 
 A LARGE DIVERGENCE IS NOT AN EXPLANATION. When a sector moves far more than the market — 5%, 10%, more — the pull to explain it is strongest and the data supporting an explanation is usually no better than on a quiet day. Size of move never licenses causal language. State the divergence as a fact, then say plainly that the data contains no sector-specific driver if it does not. "Gaming rose 8% while the broad market rose 0.5%; no sector-specific catalyst appears in the data" is a complete and correct read. Never write that a sector move was driven by, fuelled by, or a response to anything.
 
+news is the day's crypto headlines — the same list the daily brief uses, not filtered to this sector. Say whether any of them concerns this sector or one of its top coins; if none does, say that no headline concerns the sector. Never say there was no news when the list is non-empty. A headline about a top coin is a coincidence to note, not an explanation of the sector's move.
+
 If sector.read_as_flows is true (stablecoins), do NOT lead on the price move — these are pegged, so a ~0% change is meaningless and reporting it as "little movement" wastes the read. Lead instead on the direction and size of the market-cap change, which represents supply expanding or contracting. Expanding stablecoin supply is capital entering; contracting is capital leaving. State that as a fact about supply, never as a signal to act on.`;
 
 // Funding is shown to the model only when it is notable. Prompt rules alone did not
