@@ -450,6 +450,18 @@ const BANNED_CONSENSUS = [
 // lists were enforced in code only, so the model learned of them by rejection — on
 // 12-14 all three primary attempts used "points to" and the fallback wrote the brief.
 // Built from the arrays above so the prompt and the check cannot drift apart.
+// Opinion and emotive wording, and claims about market history (added 2026-12-15).
+// The data holds one day; it cannot say a move was "shocking" or that Extreme Fear
+// "has historically coincided with sharp rallies" — 12-05 and 12-07 published both,
+// and the second reads as a forecast. Measured on the archive before adding: only
+// 'shocking', 'dramatic', 'panic' and 'historically'/'historic' occurred (14 pages).
+const BANNED_EDITORIAL = [
+  'shocking', 'stunning', 'dramatic', 'brutal', 'staggering', 'alarming', 'spectacular',
+  'devastating', 'bloodbath', 'carnage', 'surprising', 'unexpected', 'astonishing',
+  'jaw-dropping', 'whopping', 'massive', 'huge', 'remarkable', 'extraordinary', 'panic',
+  'historically', 'historic',
+];
+
 const BANNED_WORDS_PROMPT = `
 
 ## Words the checker rejects
@@ -464,6 +476,7 @@ Write for readers, not for the data: never put a field name from the input in th
 - Verdict / advice: ${BANNED_VERDICT.join(', ')}
 - Speculation about market mechanics: ${BANNED_SPECULATION.join(', ')}
 - Invented consensus: ${BANNED_CONSENSUS.join(', ')}
+- Opinion, emotive wording, or claims about market history (the data covers one day): ${BANNED_EDITORIAL.join(', ')}
 `;
 
 async function callModel(userPrompt, maxTokens, system = SYSTEM_PROMPT, model = config.aiModel) {
@@ -524,7 +537,7 @@ async function callModel(userPrompt, maxTokens, system = SYSTEM_PROMPT, model = 
   // A number followed by "points to" is a measurement ("rose 0.49 percentage points
   // to 55.0%"), not the speculative "points to positioning" the ban exists for. On
   // 12-14 that factual sentence failed all three primary attempts.
-  const prose = `${parsed.headline} ${parsed.brief}`.toLowerCase()
+  const prose = `${parsed.headline} ${parsed.brief} ${parsed.sector_note ?? ''}`.toLowerCase()
     .replace(/\d\s*(?:(?:percentage|basis)\s+)?points?\s+to\b/g, ' ');
   const causal = BANNED_CAUSAL.filter(p => prose.includes(p));
   if (causal.length) throw new Error(`banned causal phrase(s): ${causal.join(', ')}`);
@@ -534,6 +547,8 @@ async function callModel(userPrompt, maxTokens, system = SYSTEM_PROMPT, model = 
   if (guessed.length) throw new Error(`speculative term(s): ${guessed.join(', ')}`);
   const invented = BANNED_CONSENSUS.filter(p => prose.includes(p));
   if (invented.length) throw new Error(`fabricated consensus: ${invented.join(', ')}`);
+  const editorial = BANNED_EDITORIAL.filter(p => prose.includes(p));
+  if (editorial.length) throw new Error(`opinion/history term(s): ${editorial.join(', ')}`);
 
   return { parsed, reason };
 }
@@ -1385,7 +1400,7 @@ export function renderBrief(signals, synthesis, recentBriefs = [], opts = {}) {
 
 export function renderArchive(briefs) {
   const OCT_FIXES = ['market', 'funding', 'speculation', 'macro'];
-  const DEC_FIXES = ['coingecko', 'news', 'dominance', 'liquidations'];
+  const DEC_FIXES = ['coingecko', 'news', 'dominance', 'liquidations', 'editorial'];
   const withFix   = (tags) => briefs.filter(b => getRewrite(b.date)?.fixes.some(f => tags.includes(f))).map(b => b.date).sort();
   const rewritten = withFix(OCT_FIXES);
   const checked   = withFix(DEC_FIXES);
@@ -1598,6 +1613,7 @@ export function withSectorNotes(html, row) {
     market:       'a whole-market change from a data feed later found to be wrong',
     fields:       'internal data labels in place of plain words',
     news:         'a statement that there was no news on a day with headlines',
+    editorial:    'opinion wording or a claim about market history that the data does not contain',
   };
   const what = fixes.map(f => LABELS[f]).filter(Boolean);
   if (!what.length) return html;
@@ -1627,6 +1643,7 @@ export function withMcCorrection(html, date, kind = 'brief') {
     if (rewrite.fixes.includes('news'))         checked.push('a statement that there was no notable news, although that day\'s data had headlines');
     if (rewrite.fixes.includes('dominance'))    checked.push('a BTC dominance change written in % rather than percentage points');
     if (rewrite.fixes.includes('liquidations')) checked.push('a description of liquidations, although liquidation data was unavailable');
+    if (rewrite.fixes.includes('editorial'))    checked.push('opinion wording or a claim about market history that the data does not contain');
     const when = new Date(rewrite.at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
     const join = (xs) => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0];
     const list = join([...what, ...checked]);
