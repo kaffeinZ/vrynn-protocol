@@ -207,7 +207,7 @@ const miniPage = (title, body) => `<!doctype html>
  * true at M0 and M1 — see the privacy trigger table in README.md and update
  * this text IN THE SAME COMMIT as the change, never in a follow-up.
  */
-const PRIVACY_UPDATED = '27 September 2026';
+const PRIVACY_UPDATED = '15 December 2026';
 
 const privacyPage = () => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -240,9 +240,11 @@ const privacyPage = () => `<!doctype html>
 stores about you, which is very little.</p>
 
 <h2>If you just read the site</h2>
-<p>Nothing is stored about you. There are no accounts, no tracking pixels, and no advertising.
-Cloudflare sits in front of the site and keeps standard security and traffic logs, as it does for
-any site it protects.</p>
+<p>Nothing is stored about you. There are no accounts, no cookies, and no advertising.
+To count visits, the site uses <strong>Cloudflare Web Analytics</strong>: a small script that records
+which pages are viewed and how fast they load. It sets no cookies, stores nothing on your device, and
+does not identify you or follow you across other sites. Cloudflare also sits in front of the site and
+keeps standard security and traffic logs, as it does for any site it protects.</p>
 
 <h2>If you give us your email address</h2>
 <p>The subscribe form stores four things: <strong>your email address</strong>, <strong>the date you
@@ -261,7 +263,7 @@ start fresh.</p>
 
 <h2>Who else can see it</h2>
 <ul>
-  <li><strong>Cloudflare</strong> — routes traffic to the site, and forwards mail sent to our contact address.</li>
+  <li><strong>Cloudflare</strong> — routes traffic to the site, counts visits (Web Analytics, without cookies), and forwards mail sent to our contact address.</li>
   <li><strong>Hetzner</strong> — hosts the server the site and its database run on, in Germany.</li>
 </ul>
 <p>That is the complete list. When the email edition launches, the provider that sends it will be
